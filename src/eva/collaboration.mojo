@@ -16,9 +16,9 @@ from eva.task_options import person_id
 from eva.selection import collect_rows
 from std.sys import stderr
 
-from eva.attachments import task_attach
+from eva.attachments import _base_name, task_attach
 from eva.validation import text_confirmed
-from eva.json import JsonDoc, J_OBJ
+from eva.json import JsonDoc
 from eva.render import Out
 
 
@@ -32,11 +32,11 @@ def has_person(r: Reply, id: String) raises -> Bool:
 
 def task_watch(client: Client, args: Args, ui: Out) raises:
     args.check_known(["login", "verbose", "v"])
-    var code = args.need(2, "task code")
+    var code = args.need[2]("task code")
     var login = args.get("login")
     var id = person_id(client, login if login != "" else String("me"))
     var r = get_by_code(client, "CmfTask", code, split_csv("id,spectators.id"))
-    var adding = args.pos(1) == "watch"
+    var adding = args.pos[1]() == "watch"
     if has_person(r, id) != adding:
         var method = "CmfTask.spectators." + ("append" if adding else "remove")
         _ = client.call(
@@ -57,7 +57,7 @@ def comment_by_id(client: Client, id: String) raises -> Reply:
         "CmfComment.get",
         '{"filter":["id","==",' + quote_str(id) + '],"fields":["id","parent_id","tree_parent_id","text"]}',
     )
-    if r.doc.kind(r.result) != J_OBJ:
+    if r.doc.kind(r.result) != .object:
         raise Error(id + ": comment not found")
     return r^
 
@@ -78,8 +78,8 @@ def comment_write(client: Client, args: Args, ui: Out) raises:
             "reply-to",
         ]
     )
-    var code = args.need(2, "task or document code")
-    var text = text_from(args, args.pos(3), "the comment")
+    var code = args.need[2]("task or document code")
+    var text = text_from(args, args.pos[3](), "the comment")
     if text == "":
         raise Error("missing comment text: eva task comment CODE TEXT, or -F FILE (- for stdin)")
     var html = body_html(args, text)
@@ -95,8 +95,7 @@ def comment_write(client: Client, args: Args, ui: Out) raises:
                 raise Error("cannot read " + path + ": " + String(e))
             # Checked here as well as in task_attach: there it would come
             # after the comment exists.
-            var slash = path.rfind("/")
-            var name = String(path[byte = slash + 1 :]) if slash >= 0 else path
+            var name = _base_name(path)
             if name in names:
                 raise Error(
                     "two files in this batch have the same name " + name + "; attach them separately or rename one"
@@ -110,7 +109,7 @@ def comment_write(client: Client, args: Args, ui: Out) raises:
     var reply_to = args.get("reply-to")
     if reply_to != "":
         var parent = comment_by_id(client, reply_to)
-        var cls = "CmfDocument" if (args.pos(0) == "doc" or args.pos(0) == "docs") else "CmfTask"
+        var cls = "CmfDocument" if (args.pos[0]() == "doc" or args.pos[0]() == "docs") else "CmfTask"
         if parent.doc.text_at(parent.result, "parent_id") != id_of(client, cls, "code", code):
             raise Error(reply_to + " belongs to another task or document")
         d.set_str(kw, "tree_parent", reply_to)
@@ -141,8 +140,8 @@ def comment_write(client: Client, args: Args, ui: Out) raises:
 
 def comment_edit(client: Client, args: Args, ui: Out) raises:
     args.check_known(["file", "F", "md", "html", "verbose", "v"])
-    var id = args.need(2, "comment id")
-    var text = text_from(args, args.pos(3), "the comment")
+    var id = args.need[2]("comment id")
+    var text = text_from(args, args.pos[3](), "the comment")
     if text == "":
         raise Error("missing comment text")
     _ = comment_by_id(client, id)
@@ -210,9 +209,9 @@ def task_comments(client: Client, args: Args, ui: Out) raises:
             "full",
         ]
     )
-    var code = args.need(2, "task or document code")
+    var code = args.need[2]("task or document code")
     var human = args.has("human")
-    var cls = "CmfDocument" if (args.pos(0) == "doc" or args.pos(0) == "docs") else "CmfTask"
+    var cls = "CmfDocument" if (args.pos[0]() == "doc" or args.pos[0]() == "docs") else "CmfTask"
     var task_id = id_of(client, cls, "code", code)
     var fields: List[String] = [
         "id",
@@ -235,12 +234,11 @@ def task_comments(client: Client, args: Args, ui: Out) raises:
     if args.has("all"):
         var fd = JsonDoc()
         var root = fd.parse(count_kw)
-        r = collect_rows(
+        r = collect_rows[10000](
             client,
             "CmfComment",
             fd.dump(fd.get(root, "filter")),
             ",".join(fields),
-            10000,
             "cmf_created_at",
         )
     else:
@@ -288,9 +286,9 @@ def task_comments(client: Client, args: Args, ui: Out) raises:
 
 def task_comment_delete(client: Client, args: Args, ui: Out) raises:
     args.check_known(["verbose", "v"])
-    var id = args.need(2, "comment id; eva task comments CODE --ids shows them")
-    if id.find(":") < 0:
-        id = "CmfComment:" + id
+    var id = args.need[2]("comment id; eva task comments CODE --ids shows them")
+    if ":" not in id:
+        id = String(t"CmfComment:{id}")
     if not id.startswith("CmfComment:"):
         raise Error(id + " is not a comment id (CmfComment:…)")
     # .delete takes the id positionally; as a kwarg the server refuses it.

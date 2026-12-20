@@ -5,13 +5,20 @@ from eva.args import Args
 
 def test_positionals_and_options() raises:
     var a = Args(["task", "list", "-p", "DEV", "--json", "--limit=5", "--", "-x"])
-    assert_equal(a.pos(0), "task")
-    assert_equal(a.pos(1), "list")
+    assert_equal(a.pos[0](), "task")
+    assert_equal(a.pos[1](), "list")
     assert_equal(a.get("project", "p"), "DEV")
     assert_true(a.has("json"))
     assert_equal(a.int_or("limit", "n", 25), 5)
-    assert_equal(a.pos(2), "-x")
-    assert_equal(a.pos(9), "")
+    assert_equal(a.pos[2](), "-x")
+    assert_equal(a.pos[9](), "")
+
+
+def test_option_value_keeps_subsequent_equals() raises:
+    var args = Args(["--title=а=б", "--description="])
+    assert_equal(args.get("title"), "а=б")
+    assert_true(args.has("description"))
+    assert_equal(args.get("description"), "")
 
 
 def test_last_value_wins() raises:
@@ -26,7 +33,7 @@ def test_bool_flags_take_no_value() raises:
         assert_true(a.has(String(f)), String(f))
     assert_true(a.has("verbose", "v"))
     assert_true(a.has("insecure"))
-    assert_equal(a.pos(0), "CODE")
+    assert_equal(a.pos[0](), "CODE")
 
 
 def test_missing_value() raises:
@@ -36,7 +43,7 @@ def test_missing_value() raises:
 
 def test_dash_alone_is_positional() raises:
     var a = Args(["-"])
-    assert_equal(a.pos(0), "-")
+    assert_equal(a.pos[0](), "-")
 
 
 def test_int_or() raises:
@@ -48,9 +55,9 @@ def test_int_or() raises:
 
 def test_need() raises:
     var a = Args(["task"])
-    assert_equal(a.need(0, "group"), "task")
+    assert_equal(a.need[0]("group"), "task")
     with assert_raises(contains="missing task code"):
-        _ = a.need(2, "task code")
+        _ = a.need[2]("task code")
 
 
 def test_check_known() raises:
@@ -90,7 +97,7 @@ def test_values_and_switches_do_not_swallow_each_other() raises:
     assert_true(Args(["--yes=true"]).has("yes"))
     var off = Args(["doc", "watch", "DOC-1", "--off", "--children"])
     assert_true(off.has("off") and off.has("children"))
-    assert_equal(off.pos(2), "DOC-1")
+    assert_equal(off.pos[2](), "DOC-1")
     var v = Args(["doc", "get", "DOC-1", "--version=20261106"])
     assert_equal(v.get("version"), "20261106")
 

@@ -59,8 +59,7 @@ def notice_due(latest: String, notified: String, notified_at: Int, now: Int) -> 
 def _numbers(version: String) -> List[Int]:
     """X.Y.Z of a version as numbers, empty when a part is not a number."""
     var core = version
-    var dash = core.find("-")
-    if dash >= 0:
+    if case .some(var dash) = core.find("-"):
         var head = String(core[byte=0:dash])
         core = head
     var out = List[Int]()
@@ -89,7 +88,7 @@ def is_newer(latest: String, current: String) -> Bool:
         var y = b[i] if i < len(b) else 0
         if x != y:
             return x > y
-    return latest.find("-") < 0 and current.find("-") >= 0
+    return "-" not in latest and "-" in current
 
 
 def update_line(latest: String, current: String) -> String:
@@ -114,8 +113,7 @@ struct UpdateState(Movable):
         self.notified_at = 0
         for raw in text.splitlines():
             var line = String(raw)
-            var eq = line.find("=")
-            if eq < 0:
+            guard case .some(var eq) = line.find("=") else:
                 continue
             var key = String(line[byte=0:eq])
             var value = String(line[byte = eq + 1 :])

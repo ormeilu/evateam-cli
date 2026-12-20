@@ -3,6 +3,7 @@
 # Parses absolute HTTP URLs into scheme/host/port/path/query/fragment.
 # Implements percent-encoding for query strings and form bodies.
 
+from ._numbers import _parse_uint
 from .exceptions import InvalidURL, UnsupportedScheme
 
 
@@ -40,7 +41,7 @@ struct URL(Movable, Writable):
         ``::1`` for handing to DNS/connect); ``host_header``/``origin`` re-add the brackets per
         RFC 7230 §5.5.
         """
-        return _find(self.host, ":") >= 0
+        return ":" in self.host
 
     def _display_host(self) -> String:
         """The host as it should appear in a Host header / origin URL — bracketed for IPv6
@@ -74,12 +75,11 @@ def parse_url(raw: String) raises -> URL:
     var u = URL()
 
     # scheme://
-    var sep = _find(s, "://")
-    if sep < 0:
+    guard case .some(var sep) = s.find("://") else:
         raise InvalidURL(String(t"URL missing scheme (use http://): {raw}"))
     u.scheme = _to_lower(String(s[byte=0:sep]))
 
-    if u.scheme != "http" and u.scheme != "https":
+    guard u.scheme == "http" or u.scheme == "https" else:
         raise UnsupportedScheme(
             String(t"scheme '{u.scheme}' not supported (only http/https)"),
             scheme=u.scheme,
@@ -89,23 +89,20 @@ def parse_url(raw: String) raises -> URL:
     var rest = String(s[byte=rest_start:])
 
     # fragment
-    var frag_pos = _find(rest, "#")
-    if frag_pos >= 0:
+    if case .some(var frag_pos) = rest.find("#"):
         u.fragment = String(rest[byte = frag_pos + 1 :])
         var sliced = String(rest[byte=0:frag_pos])
         rest = sliced
 
     # query
-    var q_pos = _find(rest, "?")
-    if q_pos >= 0:
+    if case .some(var q_pos) = rest.find("?"):
         u.query = String(rest[byte = q_pos + 1 :])
         var sliced = String(rest[byte=0:q_pos])
         rest = sliced
 
     # path
-    var p_pos = _find(rest, "/")
     var authority: String
-    if p_pos >= 0:
+    if case .some(var p_pos) = rest.find("/"):
         authority = String(rest[byte=0:p_pos])
         u.path = String(rest[byte=p_pos:])
     else:
@@ -114,50 +111,24 @@ def parse_url(raw: String) raises -> URL:
 
     # authority = host[:port], where host may be a bracketed IPv6 literal: [::1] or [::1]:8080
     # (RFC 3986). We store the host WITHOUT brackets (bare "::1"), used directly for DNS/connect.
-    if authority.byte_length() == 0:
+    guard authority != "" else:
         raise InvalidURL(String(t"URL missing host: {raw}"))
 
-    var auth_ptr = authority.unsafe_ptr()
-    if authority.byte_length() >= 1 and auth_ptr[unsafe_offset=0] == 0x5B:  # '[' → IPv6 literal
-        var close = _find(authority, "]")
-        if close < 0:
+    u.port = 443 if u.scheme == "https" else 80
+    if authority.startswith("["):
+        guard case .some(var close) = authority.find("]") else:
             raise InvalidURL(String(t"URL has unterminated '[' in host: {raw}"))
-        u.host = String(authority[byte=1:close])  # without brackets
-        var after = authority.byte_length() - (close + 1)
-        if after == 0:
-            # No port. Default port: 443 for https, 80 for http.
-            if u.scheme == "https":
-                u.port = 443
-            else:
-                u.port = 80
-        else:
-            # Must be ":port" immediately after the ']'.
-            var rest_after_bracket = String(authority[byte = close + 1 :])
-            var rap = rest_after_bracket.unsafe_ptr()
-            if rest_after_bracket.byte_length() < 1 or rap[unsafe_offset=0] != 0x3A:  # ':'
+        u.host = String(authority[byte=1:close])
+        var suffix = String(authority[byte = close + 1 :])
+        if suffix != "":
+            guard suffix.startswith(":") else:
                 raise InvalidURL(String(t"URL has garbage after IPv6 host: {raw}"))
-            var port_str = String(rest_after_bracket[byte=1:])
-            var parsed_port = _parse_int(port_str)
-            if parsed_port == None or parsed_port.value() < 1 or parsed_port.value() > 65535:
-                raise InvalidURL(String(t"URL has invalid port: {port_str}"))
-            u.port = parsed_port.value()
+            u.port = _parse_port(String(suffix[byte=1:]))
+    elif case .some(var colon) = authority.find(":"):
+        u.host = String(authority[byte=0:colon])
+        u.port = _parse_port(String(authority[byte = colon + 1 :]))
     else:
-        # Plain hostname or IPv4 literal: split on the FIRST ':' (IPv4 literals have none).
-        var colon = _find(authority, ":")
-        if colon >= 0:
-            u.host = String(authority[byte=0:colon])
-            var port_str = String(authority[byte = colon + 1 :])
-            var parsed_port = _parse_int(port_str)
-            if parsed_port == None or parsed_port.value() < 1 or parsed_port.value() > 65535:
-                raise InvalidURL(String(t"URL has invalid port: {port_str}"))
-            u.port = parsed_port.value()
-        else:
-            u.host = authority
-            # Default port: 443 for https, 80 for http.
-            if u.scheme == "https":
-                u.port = 443
-            else:
-                u.port = 80
+        u.host = authority
 
     return u^
 
@@ -212,39 +183,12 @@ def _is_unreserved(b: UInt8) -> Bool:
     return False
 
 
-def _find(haystack: String, needle: String) -> Int:
-    """Return the byte index of the first occurrence of ``needle`` in ``haystack``, or -1."""
-    var hl = haystack.byte_length()
-    var nl = needle.byte_length()
-    if nl == 0 or hl < nl:
-        return -1
-    var hp = haystack.unsafe_ptr()
-    var np = needle.unsafe_ptr()
-    var last = hl - nl
-    for i in range(last + 1):
-        var matched = True
-        for j in range(nl):
-            if hp[unsafe_offset=i + j] != np[unsafe_offset=j]:
-                matched = False
-                break
-        if matched:
-            return i
-    return -1
-
-
-def _parse_int(s: String) -> Optional[Int]:
-    """Parse a non-empty ASCII digit string to Int, or None."""
-    if s.byte_length() == 0:
-        return None
-    var sp = s.unsafe_ptr()
-    var n = s.byte_length()
-    var v = 0
-    for i in range(n):
-        var b = sp[unsafe_offset=i]
-        if b < 0x30 or b > 0x39:
-            return None
-        v = v * 10 + Int(b - 0x30)
-    return v
+def _parse_port(s: String) raises InvalidURL -> Int:
+    guard case .some(var port) = _parse_uint[10](s) else:
+        raise InvalidURL(String(t"URL has invalid port: {s}"))
+    guard 1 <= port <= 65535 else:
+        raise InvalidURL(String(t"URL has invalid port: {s}"))
+    return port
 
 
 def _to_lower(s: String) -> String:

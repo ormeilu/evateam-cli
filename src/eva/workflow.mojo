@@ -2,7 +2,7 @@
 from eva.args import Args
 from eva.writes import preview_write
 from eva.client import Client
-from eva.json import JsonDoc, J_OBJ
+from eva.json import JsonDoc
 from eva.render import Out, pad, text_to_html
 from eva.common import (
     split_csv,
@@ -286,7 +286,7 @@ def run_transition(
     if fields != "":
         # Fields the transition requires, e.g. --set '{"cf_vid_uslugi": "razvitie"}'.
         changed = d.parse(fields)
-        if d.kind(changed) != J_OBJ:
+        if d.kind(changed) != .object:
             raise Error("--set expects a JSON object")
     d.set_str(changed, "status", tr.to_ids[i])
     if res.id != "":
@@ -311,7 +311,7 @@ def keep_resolution(client: Client, code: String, task_id: String, res: Resoluti
 
 def shell_word(s: String) -> String:
     """`s` as one word in a suggested command line."""
-    if s.find(" ") < 0 and s.find("'") < 0 and s.find('"') < 0:
+    if " " not in s and "'" not in s and '"' not in s:
         return s
     return "'" + s.replace("'", "'\\''") + "'"
 
@@ -443,8 +443,8 @@ def move_task(
 
 def task_path(client: Client, args: Args, ui: Out) raises:
     args.check_known(["verbose", "v"])
-    var code = args.need(2, "task code")
-    var target = args.need(3, "status code or name")
+    var code = args.need[2]("task code")
+    var target = args.need[3]("status code or name")
     var tr = transitions_for(client, code)
     var want = String(target.strip()).lower()
     if want == tr.current.lower() or (tr.current_code != "" and want == tr.current_code.lower()):
@@ -462,12 +462,12 @@ def task_path(client: Client, args: Args, ui: Out) raises:
 
 def task_statuses(client: Client, args: Args, ui: Out) raises:
     args.check_known(["verbose", "v"])
-    var code = args.need(2, "task code")
+    var code = args.need[2]("task code")
     var tr = transitions_for(client, code)
     print(ui.bold(code) + " is in " + ui.status(tr.current) + "; it can move to:")
     var here = tr.from_here()
     for i in here:
-        var line = "  " + ui.accent(pad(tr.to_codes[i], 26)) + " " + tr.to_names[i]
+        var line = "  " + ui.accent(pad[26](tr.to_codes[i])) + " " + tr.to_names[i]
         if tr.froms[i] == FROM_ANY:
             line += ui.dim("  (from any status)")
         if tr.limits[i] == "conditional":
@@ -498,8 +498,8 @@ def task_move(client: Client, args: Args, ui: Out) raises:
             "v",
         ]
     )
-    var code = args.need(2, "task code")
-    var target = args.need(3, "status code or name; see eva task statuses " + code)
+    var code = args.need[2]("task code")
+    var target = args.need[3]("status code or name; see eva task statuses " + code)
     move_task(
         client,
         code,
@@ -521,4 +521,4 @@ def resolution_list(client: Client, args: Args, ui: Out) raises:
         return
     for i in range(r.doc.len(r.result)):
         var x = r.doc.at(r.result, i)
-        print(ui.accent(pad(r.doc.text_at(x, "code"), 18)) + " " + r.doc.text_at(x, "name"))
+        print(ui.accent(pad[18](r.doc.text_at(x, "code"))) + " " + r.doc.text_at(x, "name"))

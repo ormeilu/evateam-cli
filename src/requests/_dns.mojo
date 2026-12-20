@@ -179,21 +179,6 @@ def _af_inet6() -> c_int:
     return c_int(-1)
 
 
-def _take(imm opt: Optional[ResolvedAddress]) -> ResolvedAddress:
-    """Read the inner value out of a non-empty Optional[ResolvedAddress].
-
-    All of ``ResolvedAddress``'s fields are trivial register types, so we copy them out field-by-
-    field through the borrow rather than fighting Mojo's non-copyable move semantics for
-    ``Optional`` payloads — ``Optional.value()^`` has no origin to transfer from in this build.
-    """
-    return ResolvedAddress(
-        opt.value().family,
-        opt.value().pf,
-        opt.value().ipv4,
-        opt.value().ipv6,
-    )
-
-
 def _cstr(s: String) -> Pointer[UInt8, MutUntrackedOrigin]:
     """Copy a Mojo ``String`` into an explicitly-allocated, NUL-terminated buffer.
 
@@ -267,10 +252,9 @@ def _resolve_by_name(host: String) raises ConnectionError -> ResolvedAddress:
     with a localhost resolve, but network resolvers can still hiccup on first contact with a real
     hostname.
     """
-    var resolved = _getaddrinfo(host)
-    if resolved != None:
-        return _take(resolved)
-    raise ConnectionError(String(t"DNS returned no usable addresses for host: {host}"), host=host)
+    guard case .some(var resolved) = _getaddrinfo(host) else:
+        raise ConnectionError(String(t"DNS returned no usable addresses for host: {host}"), host=host)
+    return resolved^
 
 
 def _getaddrinfo(
@@ -303,7 +287,7 @@ def _getaddrinfo(
     hints[]._p6 = 0
     hints[].ai_next = 0
 
-    var result_addr = unsafe_alloc[Pointer[AddrInfo, MutUntrackedOrigin]](1)
+    var result_addr = unsafe_alloc[Optional[Pointer[AddrInfo, MutUntrackedOrigin]]](1)
 
     # Copy the host into an alloc'd NUL-terminated buffer that we own — a sliced String's
     # unsafe_ptr() (e.g. host extracted by parse_url) can be clobbered across the FFI boundary
@@ -331,9 +315,9 @@ def _getaddrinfo(
         result_addr.unsafe_free()
         raise ConnectionError(String(t"DNS resolution failed for host: {host}"), host=host)
 
-    var first = result_addr[]
+    var result = result_addr[]
     result_addr.unsafe_free()
-    if Int(first) == 0:
+    guard case .some(var first) = result else:
         raise ConnectionError(String(t"DNS returned no addresses for host: {host}"), host=host)
 
     # Walk the addrinfo linked list. Prefer AF_INET; remember the first non-AF_INET as a fallback.
@@ -346,7 +330,7 @@ def _getaddrinfo(
     var v6_pf: c_int = c_int(0)
     var v6_bytes: SIMD[DType.uint8, 16] = SIMD[DType.uint8, 16]()
     var cur = first
-    while Int(cur) != 0:
+    while True:
         var family = cur[].ai_family
         var ai_addr = cur[].addr()
         if ai_addr != 0:
@@ -361,6 +345,8 @@ def _getaddrinfo(
                 v6_bytes = in6_bytes(sockaddr_ptr[].sin6_addr_lo, sockaddr_ptr[].sin6_addr_hi)
                 v6_pf = family
                 have_v6 = True
+        guard cur[].ai_next != 0 else:
+            break
         cur = Pointer[AddrInfo, MutUntrackedOrigin](unsafe_from_address=Int(cur[].ai_next))
 
     _ = external_call["freeaddrinfo", NoneType](first)

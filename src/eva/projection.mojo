@@ -1,5 +1,5 @@
 """Dotted-path projection shared by task JSON, text fields and TSV rows."""
-from eva.json import JsonDoc, J_OBJ, J_ARR
+from eva.json import JsonDoc
 
 
 def copy_path(
@@ -10,18 +10,18 @@ def copy_path(
     mut dst: JsonDoc,
     result: Int,
 ) raises:
-    if src.kind(node) == J_ARR:
+    if src.kind(node) == .array:
         for i in range(src.len(node)):
             var item = src.at(node, i)
             var target: Int
             if dst.len(result) <= i:
-                target = dst.array() if src.kind(item) == J_ARR else dst.object()
+                target = dst.array() if src.kind(item) == .array else dst.object()
                 dst.push(result, target)
             else:
                 target = dst.at(result, i)
             copy_path(src, item, parts, index, dst, target)
         return
-    if src.kind(node) != J_OBJ:
+    if src.kind(node) != .object:
         return
     var key = parts[index]
     var value = src.get(node, key)
@@ -31,11 +31,11 @@ def copy_path(
         var clone = dst.parse(src.dump(value))
         dst.set(result, key, clone)
         return
-    if src.kind(value) != J_OBJ and src.kind(value) != J_ARR:
+    if src.kind(value) != .object and src.kind(value) != .array:
         return
     var child = dst.get(result, key)
     if child < 0:
-        child = dst.array() if src.kind(value) == J_ARR else dst.object()
+        child = dst.array() if src.kind(value) == .array else dst.object()
         dst.set(result, key, child)
     copy_path(src, value, parts, index + 1, dst, child)
 
@@ -51,14 +51,14 @@ def path_parts(path: String) raises -> List[String]:
 
 def project_json(src: JsonDoc, root: Int, fields: List[String]) raises -> String:
     var dst = JsonDoc()
-    var result = dst.array() if src.kind(root) == J_ARR else dst.object()
+    var result = dst.array() if src.kind(root) == .array else dst.object()
     for field in fields:
         copy_path(src, root, path_parts(field), 0, dst, result)
     return dst.dump_pretty(result)
 
 
 def path_text(src: JsonDoc, node: Int, parts: List[String], index: Int) raises -> String:
-    if src.kind(node) == J_ARR:
+    if src.kind(node) == .array:
         var values = List[String]()
         for i in range(src.len(node)):
             values.append(path_text(src, src.at(node, i), parts, index))

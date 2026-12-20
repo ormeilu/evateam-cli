@@ -10,7 +10,7 @@ from eva.selection import collect_rows
 from eva.writes import preview_write
 from eva.client import Client, Reply
 from eva.common import id_of, print_json, quote_str, split_csv, want_json
-from eva.json import JsonDoc, J_OBJ, clean
+from eva.json import JsonDoc, clean
 from eva.render import Out, pad
 from eva.term import stdin_is_tty, prompt_line
 
@@ -30,8 +30,7 @@ def safe_file_name(name: String, fallback: String) -> String:
     """A server-supplied file name reduced to one harmless path component."""
     var base = name
     for sep in ["/", "\\"]:
-        var i = base.rfind(String(sep))
-        if i >= 0:
+        if case .some(var i) = base.rfind(String(sep)):
             var rest = String(base[byte = i + 1 :])
             base = rest
     var out = String()
@@ -61,15 +60,15 @@ def attachment_kwargs(ref_: String, fields: String) raises -> String:
 
 def get_attachment(client: Client, ref_: String, fields: String) raises -> Reply:
     var r = client.call("CmfAttachment.get", attachment_kwargs(ref_, fields))
-    if r.doc.is_null(r.result) or r.doc.kind(r.result) != J_OBJ:
+    if r.doc.is_null(r.result) or r.doc.kind(r.result) != .object:
         raise Error(ref_ + ": no such attachment, or no access to it")
     return r^
 
 
 def task_attachments(client: Client, args: Args, ui: Out) raises:
     args.check_known(["json", "format", "verbose", "v"])
-    var code = args.need(2, "task code")
-    var cls = "CmfDocument" if (args.pos(0) == "doc" or args.pos(0) == "docs") else "CmfTask"
+    var code = args.need[2]("task code")
+    var cls = "CmfDocument" if (args.pos[0]() == "doc" or args.pos[0]() == "docs") else "CmfTask"
     var task_id = code if code.startswith("CmfComment:") else id_of(client, cls, "code", code)
     var d = JsonDoc()
     var kw = d.object()
@@ -88,7 +87,7 @@ def task_attachments(client: Client, args: Args, ui: Out) raises:
     for i in range(n):
         var a = r.doc.at(r.result, i)
         var size = Int(r.doc.text_at(a, "st_size")) if r.doc.text_at(a, "st_size") != "" else 0
-        var line = ui.accent(pad(r.doc.text_at(a, "code"), 12)) + " " + pad(human_size(size), 8)
+        var line = ui.accent(pad[12](r.doc.text_at(a, "code"))) + " " + pad[8](human_size(size))
         line += " " + String(r.doc.text_at(a, "cmf_created_at")[byte=0:10]) + "  " + r.doc.text_at(a, "file_name")
         if r.doc.text_at(a, "embedded") == "true":
             line += ui.dim("  (image in the text)")
@@ -98,7 +97,7 @@ def task_attachments(client: Client, args: Args, ui: Out) raises:
 
 def attachment_get(client: Client, args: Args, ui: Out) raises:
     args.check_known(["json", "format", "full", "verbose", "v"])
-    var ref_ = args.need(2, "attachment code, e.g. eva attachment get ATT-1234")
+    var ref_ = args.need[2]("attachment code, e.g. eva attachment get ATT-1234")
     var r = get_attachment(client, ref_, ATTACHMENT_FIELDS + ",text")
     if want_json(args):
         print_json(r)
@@ -145,7 +144,7 @@ def _fetch(client: Client, d: JsonDoc, a: Int) raises -> List[UInt8]:
 
 def attachment_download(client: Client, args: Args, ui: Out) raises:
     args.check_known(["output", "o", "force", "verbose", "v"])
-    var ref_ = args.need(2, "attachment code, e.g. eva attachment download ATT-1234")
+    var ref_ = args.need[2]("attachment code, e.g. eva attachment download ATT-1234")
     var r = get_attachment(client, ref_, ATTACHMENT_FIELDS)
     ref d = r.doc
     var a = r.result
@@ -171,14 +170,13 @@ def doc_download_all(client: Client, args: Args, ui: Out) raises:
     stored on the document as a new attachment, so it is a write.
     """
     args.check_known(["output", "o", "force", "verbose", "v"])
-    var code = args.need(2, "document code")
+    var code = args.need[2]("document code")
     var id = id_of(client, "CmfDocument", "code", code)
-    var rows = collect_rows(
+    var rows = collect_rows[1000](
         client,
         "CmfAttachment",
         '["parent_id","==",' + quote_str(id) + "]",
         "code,file_name,file_type,st_size,url",
-        1000,
         "cmf_created_at",
     )
     ref d = rows.doc
@@ -197,7 +195,7 @@ def doc_download_all(client: Client, args: Args, ui: Out) raises:
         var att = d.text_at(a, "code")
         var name = safe_file_name(d.text_at(a, "file_name"), att + d.text_at(a, "file_type"))
         if name in taken:
-            name = att + "-" + name
+            name = String(t"{att}-{name}")
         taken[name] = True
         if exists(dir + "/" + name) and not args.has("force"):
             raise Error(dir + "/" + name + " already exists; pass --force to overwrite it, or -o another directory")
@@ -233,14 +231,14 @@ def doc_download_all(client: Client, args: Args, ui: Out) raises:
 
 def attachment_delete(client: Client, args: Args, ui: Out) raises:
     args.check_known(["yes", "y", "force", "verbose", "v"])
-    var code = args.need(2, "attachment code")
+    var code = args.need[2]("attachment code")
     var r = get_attachment(client, code, ATTACHMENT_FIELDS)
     var id = r.doc.text_at(r.result, "id")
     var file_name = r.doc.text_at(r.result, "file_name")
     var what = code + "  " + file_name + " on " + r.doc.text_at(r.result, "parent_id")
     # EvaTeam keeps files by name per parent: deleting one attachment removes
     # the bytes of every other attachment there with the same name.
-    var siblings = collect_rows(
+    var siblings = collect_rows[1000](
         client,
         "CmfAttachment",
         '[["parent_id","==",'
@@ -251,7 +249,6 @@ def attachment_delete(client: Client, args: Args, ui: Out) raises:
         + quote_str(id)
         + "]]",
         "code",
-        1000,
     )
     var shared = List[String]()
     for i in range(siblings.doc.len(siblings.result)):
@@ -269,19 +266,20 @@ def attachment_delete(client: Client, args: Args, ui: Out) raises:
             return
     _ = client.call("CmfAttachment.delete", "", "[" + quote_str(id) + "]")
     var got = client.call("CmfAttachment.get", attachment_kwargs(id, "id,cmf_deleted"))
-    if got.doc.kind(got.result) == J_OBJ and got.doc.text_at(got.result, "cmf_deleted") != "true":
+    if got.doc.kind(got.result) == .object and got.doc.text_at(got.result, "cmf_deleted") != "true":
         raise Error(code + ": delete returned, but the attachment is still visible")
     print("removed " + ui.bold(code) + "; server deletion confirmed, not proof that stored bytes were erased")
 
 
 def _base_name(path: String) -> String:
-    var i = path.rfind("/")
-    return String(path[byte = i + 1 :]) if i >= 0 else path
+    guard case .some(var i) = path.rfind("/") else:
+        return path
+    return String(path[byte = i + 1 :])
 
 
 def task_attach(client: Client, args: Args, ui: Out) raises:
     args.check_known(["dry-run", "force", "verbose", "v"])
-    var code = args.need(2, "task code")
+    var code = args.need[2]("task code")
     var paths = List[String]()
     for i in range(3, len(args.positionals)):
         paths.append(args.positionals[i])
@@ -301,16 +299,15 @@ def task_attach(client: Client, args: Args, ui: Out) raises:
                 contents.append(f.read_bytes())
         except e:
             raise Error("cannot read " + p + ": " + String(e))
-    var cls = "CmfDocument" if (args.pos(0) == "doc" or args.pos(0) == "docs") else "CmfTask"
+    var cls = "CmfDocument" if (args.pos[0]() == "doc" or args.pos[0]() == "docs") else "CmfTask"
     var task_id = code if code.startswith("CmfComment:") else id_of(client, cls, "code", code)
     # EvaTeam keeps a task's files by name: a second file with the same name
     # replaces the first one's bytes, and deleting either removes both.
-    var existing = collect_rows(
+    var existing = collect_rows[10000](
         client,
         "CmfAttachment",
         '["parent_id","==",' + quote_str(task_id) + "]",
         "code,file_name,name",
-        10000,
     )
     var force = args.has("force")
     for p in paths:

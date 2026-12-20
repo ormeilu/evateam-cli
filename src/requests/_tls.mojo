@@ -9,6 +9,7 @@
 
 from std.ffi import OwnedDLHandle, c_int, external_call
 from std.memory import OwnedPointer
+from ._net import CHUNK_SIZE
 from std.memory.alloc import unsafe_alloc
 from std.os import getenv
 from std.sys import CompilationTarget
@@ -89,13 +90,14 @@ struct TLSConnection:
 
         # Initialize OpenSSL (idempotent in OpenSSL 1.1+).
         var init_rc = self._libssl.value()[].call["OPENSSL_init_ssl", c_int](c_int(0), c_int(0))
-        if init_rc != c_int(1):
+        guard init_rc == 1 else:
             raise SSLError("OPENSSL_init_ssl failed")
 
         # Build a TLS context with certificate verification enabled.
         var method = self._libssl.value()[].call["TLS_method", Pointer[UInt8, MutUntrackedOrigin]]()
-        var ctx = self._libssl.value()[].call["SSL_CTX_new", Pointer[UInt8, MutUntrackedOrigin]](method)
-        if Int(ctx) == 0:
+        guard case .some(var ctx) = self._libssl.value()[].call[
+            "SSL_CTX_new", Optional[Pointer[UInt8, MutUntrackedOrigin]]
+        ](method) else:
             raise SSLError("SSL_CTX_new returned NULL")
         self._ctx = ctx
 
@@ -186,26 +188,25 @@ struct TLSConnection:
             # Insecure: disable peer verification entirely.
             _ = self._libssl.value()[].call["SSL_CTX_set_verify", c_int](ctx, SSL_VERIFY_NONE, c_int(0))
 
-        var ssl = self._libssl.value()[].call["SSL_new", Pointer[UInt8, MutUntrackedOrigin]](ctx)
-        if Int(ssl) == 0:
+        guard case .some(var ssl) = self._libssl.value()[].call[
+            "SSL_new", Optional[Pointer[UInt8, MutUntrackedOrigin]]
+        ](ctx) else:
             raise SSLError("SSL_new returned NULL")
         self._ssl = ssl
 
         # Bind the SSL object to the existing socket fd.
         var setfd_rc = self._libssl.value()[].call["SSL_set_fd", c_int](ssl, sock_fd)
-        if setfd_rc != c_int(1):
+        guard setfd_rc == 1 else:
             raise SSLError("SSL_set_fd failed")
 
-        # SNI: SSL_set_tlsext_host_name is a macro -> SSL_ctrl(ssl, 55, 0, hostname).
-        # Many CDNs/servers refuse TLS without SNI, so this is mandatory.
-        # Copy the hostname into an explicitly-managed NUL-terminated buffer for the same
-        # reason as the CA bundle path above — see the comment near SSL_CTX_load_verify_locations.
-        var host_bytes = hostname.byte_length()
-        var chost = unsafe_alloc[UInt8](host_bytes + 1)
-        var host_src = hostname.unsafe_ptr()
-        for i in range(host_bytes):
-            chost[unsafe_offset=i] = host_src[unsafe_offset=i]
-        chost[unsafe_offset=host_bytes] = 0
+        # SNI selects a virtual host. OpenSSL also needs the expected name for certificate verification.
+        guard hostname != "" and "\x00" not in hostname else:
+            raise SSLError("invalid TLS hostname")
+        var chost = _cstr(hostname)
+        if verify:
+            guard self._libssl.value()[].call["SSL_set1_host", c_int](ssl, chost) == 1 else:
+                chost.unsafe_free()
+                raise SSLError("cannot set TLS peer name", hostname=hostname)
         var sni_rc = self._libssl.value()[].call["SSL_ctrl", c_int](
             ssl,
             SSL_CTRL_SET_TLSEXT_HOSTNAME,
@@ -213,7 +214,7 @@ struct TLSConnection:
             chost,
         )
         chost.unsafe_free()
-        if sni_rc != c_int(1):
+        guard sni_rc == 1 else:
             raise SSLError(
                 String(t"SNI (SSL_set_tlsext_host_name) failed for {hostname}"),
                 hostname=hostname,
@@ -225,7 +226,7 @@ struct TLSConnection:
 
         # Perform the handshake.
         var connect_rc = self._libssl.value()[].call["SSL_connect", c_int](ssl)
-        if connect_rc != c_int(1):
+        guard connect_rc == 1 else:
             var err = _get_ssl_error(self._libssl.value()[], ssl, connect_rc)
             raise SSLError(
                 String(t"TLS handshake failed for {hostname}: {err}"),
@@ -243,10 +244,9 @@ struct TLSConnection:
         does this)."""
         if self._ssl == None or self._libssl == None:
             return None
-        var s = self._libssl.value()[].call["SSL_get1_session", Pointer[UInt8, MutUntrackedOrigin]](self._ssl.value())
-        if Int(s) == 0:
-            return None
-        return s
+        return self._libssl.value()[].call["SSL_get1_session", Optional[Pointer[UInt8, MutUntrackedOrigin]]](
+            self._ssl.value()
+        )
 
     def send_all(mut self, data: String) raises SSLError:
         """Send the full request string over TLS, looping over partial SSL_write calls."""
@@ -265,15 +265,14 @@ struct TLSConnection:
     def recv_all(mut self) raises -> List[UInt8]:
         """Read until the peer closes the TLS connection. Returns the full body+headers as raw bytes."""
         var all: List[UInt8] = []
-        var buf = alloc[UInt8](CHUNK_SIZE)
+        var buf = Array[UInt8, CHUNK_SIZE](fill=0)
         while True:
-            var n = self._libssl.value()[].call["SSL_read", c_int](self._ssl.value(), buf, c_int(CHUNK_SIZE))
+            var n = self._ssl_read_raw(buf)
             if n <= c_int(0):
                 break
             var count = Int(n)
             for i in range(count):
                 all.append(buf[i])
-        buf.free()
         return all^
 
     def close(mut self):
@@ -289,9 +288,13 @@ struct TLSConnection:
                 _ = self._libssl.value()[].call["SSL_CTX_free", c_int](self._ctx.value())
                 self._ctx = None
 
-    def _ssl_read_raw(mut self, buf: Pointer[UInt8, MutUntrackedOrigin], max_bytes: Int) raises -> c_int:
+    def _ssl_read_raw[
+        n: Int
+    ](mut self, mut buf: Array[UInt8, n]) raises -> c_int where (
+        n > 0 and n <= CHUNK_SIZE
+    ) else "expected a nonempty buffer of at most one read chunk":
         """Single SSL_read call. Returns byte count, or <=0 on close/error."""
-        return self._libssl.value()[].call["SSL_read", c_int](self._ssl.value(), buf, c_int(max_bytes))
+        return self._libssl.value()[].call["SSL_read", c_int](self._ssl.value(), buf.unsafe_ptr(), c_int(n))
 
     def _steal_ssl(
         mut self,
@@ -369,9 +372,6 @@ struct TLSSessionCache(Movable):
         self._sessions[key] = session
 
 
-comptime CHUNK_SIZE = 8192
-
-
 # --- libssl auto-discovery (per-instance handle) -------------------------
 
 
@@ -424,8 +424,7 @@ def _load_libssl() raises SSLError -> OwnedDLHandle:
     if forced.byte_length() > 0:
         candidates.append(forced)
     var exe = _self_exe()
-    var slash = exe.rfind("/")
-    if slash > 0:
+    if case .some(var slash) = exe.rfind("/"):
         var bin_dir = String(exe[byte=0:slash])
         # A release archive keeps its libraries in ../lib; the evateam-cli
         # wheel installs them into <prefix>/lib/evateam-cli.

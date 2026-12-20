@@ -1,12 +1,12 @@
 from std.testing import assert_equal, assert_true, TestSuite
 
-from eva.json import JsonDoc, J_OBJ, J_ARR, J_STR, J_NUM, J_BOOL, NO_NODE, clean, quote
+from eva.json import JsonDoc, JsonKind, NO_NODE, clean, quote
 
 
 def test_roundtrip_compact() raises:
     var d = JsonDoc()
     var r = d.parse('{"a": [1, -2.5e3, true, null], "b": "q\\"\\u044f\\ud83d\\udd25\\n", "c": {}}')
-    assert_equal(d.kind(r), J_OBJ)
+    assert_equal(d.kind(r), JsonKind.object)
     assert_equal(d.dump(r), '{"a":[1,-2.5e3,true,null],"b":"q\\"я🔥\\n","c":{}}')
 
 
@@ -20,17 +20,17 @@ def test_numbers_keep_their_text() raises:
     var d = JsonDoc()
     var r = d.parse("[0, -0, 12345678901234567890, 1.5E-7, 3e+2]")
     assert_equal(d.dump(r), "[0,-0,12345678901234567890,1.5E-7,3e+2]")
-    assert_equal(d.kind(d.at(r, 2)), J_NUM)
+    assert_equal(d.kind(d.at(r, 2)), JsonKind.number)
 
 
 def test_kinds() raises:
     var d = JsonDoc()
     var r = d.parse('[true, false, null, "s", 1, [], {}]')
-    assert_equal(d.kind(d.at(r, 0)), J_BOOL)
+    assert_equal(d.kind(d.at(r, 0)), JsonKind.boolean)
     assert_equal(d.text(d.at(r, 1)), "false")
     assert_true(d.is_null(d.at(r, 2)))
-    assert_equal(d.kind(d.at(r, 3)), J_STR)
-    assert_equal(d.kind(d.at(r, 5)), J_ARR)
+    assert_equal(d.kind(d.at(r, 3)), JsonKind.string)
+    assert_equal(d.kind(d.at(r, 5)), JsonKind.array)
     assert_equal(d.len(d.at(r, 6)), 0)
 
 

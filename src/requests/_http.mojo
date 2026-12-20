@@ -3,7 +3,8 @@
 # Builds the on-the-wire request string and parses the raw response bytes into status line / headers / body.
 # Supports Content-Length framing and Transfer-Encoding: chunked dechunking.
 
-from ._url import URL, build_query_string, url_encode, _to_lower, _find
+from ._url import URL, build_query_string, url_encode, _to_lower
+from ._numbers import _parse_uint
 from .exceptions import RequestException
 from std.memory import OwnedPointer
 
@@ -92,16 +93,13 @@ def parse_headers(head: String) raises -> ParsedHeaders:
     var status_parts = status_line.split(" ")
     if len(status_parts) < 2:
         raise RequestException(String(t"malformed status line: {status_line}"))
-    var code = _parse_int_local(String(status_parts[1]))
-    if code == None:
+    guard case .some(var code) = _parse_uint[10](String(status_parts[1])) else:
         raise RequestException(String(t"malformed status code: {status_parts[1]}"))
 
     var reason = String()
-    var sp_pos = _find(status_line, " ")
-    if sp_pos >= 0:
+    if case .some(var sp_pos) = status_line.find(" "):
         var after_ver = String(status_line[byte = sp_pos + 1 :])
-        var sp2 = _find(after_ver, " ")
-        if sp2 >= 0:
+        if case .some(var sp2) = after_ver.find(" "):
             reason = String(after_ver[byte = sp2 + 1 :])
 
     var headers: Dict[String, String] = {}
@@ -111,8 +109,7 @@ def parse_headers(head: String) raises -> ParsedHeaders:
         if line.byte_length() == 0:
             i += 1
             continue
-        var colon = _find(line, ":")
-        if colon < 0:
+        guard case .some(var colon) = line.find(":") else:
             i += 1
             continue
         var name = _to_lower(String(line[byte=0:colon]))
@@ -121,7 +118,7 @@ def parse_headers(head: String) raises -> ParsedHeaders:
         headers[name] = value
         i += 1
 
-    return ParsedHeaders(code.value(), reason, headers^)
+    return ParsedHeaders(code, reason, headers^)
 
 
 @fieldwise_init
@@ -158,8 +155,7 @@ def parse_response(raw: List[UInt8]) raises -> ParsedResponse:
     var raw_str = _bytes_to_string(raw)
 
     # Split headers from body at the first \r\n\r\n.
-    var sep = _find(raw_str, HEADER_TERMINATOR)
-    if sep < 0:
+    guard case .some(var sep) = raw_str.find(HEADER_TERMINATOR) else:
         raise RequestException("malformed response: no header/body separator")
 
     var head = String(raw_str[byte=0:sep])
@@ -181,7 +177,7 @@ def _build_parsed(var ph: ParsedHeaders, raw: List[UInt8], body_start: Int) rais
     var te = ph.headers.get("transfer-encoding", String(""))
     var cl_str = ph.headers.get("content-length", String(""))
     var chunked = _to_lower(te) == "chunked"
-    var cl = _parse_int_local(cl_str)
+    var cl = _parse_uint[10](cl_str)
     var headers_copy: Dict[String, String] = {}
     for entry in ph.headers.items():
         headers_copy[entry.key] = entry.value
@@ -204,11 +200,8 @@ def _extract_body(
     if body_start >= total:
         return body^
 
-    if content_length != None:
-        var take = content_length.value()
-        if body_start + take > total:
-            take = total - body_start  # don't overrun
-        for k in range(take):
+    if case .some(var length) = content_length:
+        for k in range(min(length, total - body_start)):
             body.append(raw[body_start + k])
     else:
         for k in range(body_start, total):
@@ -226,21 +219,18 @@ def _dechunk(raw: List[UInt8], body_start: Int) raises -> List[UInt8]:
         var size_line = _read_line(raw, pos)
         var size_str = _bytes_to_string(size_line.line)
         # Strip any chunk extensions (";...")
-        var semi = _find(size_str, ";")
-        if semi >= 0:
+        if case .some(var semi) = size_str.find(";"):
             var sliced = String(size_str[byte=0:semi])
             size_str = sliced
         size_str = _strip(size_str)
-        var size = _parse_hex(size_str)
-        if size == None:
+        guard case .some(var size) = _parse_uint[16](size_str) else:
             raise RequestException(String(t"malformed chunk size: {size_str}"))
         pos = size_line.next_pos  # past "\r\n"
-        if size.value() == 0:
+        if size == 0:
             break
-        for _ in range(size.value()):
-            if pos < total:
-                out.append(raw[pos])
-                pos += 1
+        for _ in range(min(size, total - pos)):
+            out.append(raw[pos])
+            pos += 1
         # Skip trailing "\r\n" after chunk data.
         pos = _skip_crlf(raw, pos)
     return out^
@@ -281,32 +271,6 @@ def _skip_crlf(raw: List[UInt8], pos: Int) -> Int:
     return p
 
 
-def _parse_hex(s: String) -> Optional[Int]:
-    """Parse a hexadecimal string to Int, or None."""
-    if s.byte_length() == 0:
-        return None
-    var sp = s.unsafe_ptr()
-    var n = s.byte_length()
-    var v = 0
-    for i in range(n):
-        var b = sp[unsafe_offset=i]
-        var d = _hex_digit(b)
-        if d < 0:
-            return None
-        v = v * 16 + d
-    return v
-
-
-def _hex_digit(b: UInt8) -> Int:
-    if b >= 0x30 and b <= 0x39:
-        return Int(b - 0x30)
-    if b >= 0x41 and b <= 0x46:
-        return Int(b - 0x41 + 10)
-    if b >= 0x61 and b <= 0x66:
-        return Int(b - 0x61 + 10)
-    return -1
-
-
 def _bytes_to_string(bs: List[UInt8]) -> String:
     """Decode bytes to a String (lossy UTF-8)."""
     var span = Span(bs)
@@ -328,17 +292,3 @@ def _strip(s: String) -> String:
 
 def _is_ws(b: UInt8) -> Bool:
     return b == 0x20 or b == 0x09 or b == 0x0D or b == 0x0A
-
-
-def _parse_int_local(s: String) -> Optional[Int]:
-    if s.byte_length() == 0:
-        return None
-    var sp = s.unsafe_ptr()
-    var n = s.byte_length()
-    var v = 0
-    for i in range(n):
-        var b = sp[unsafe_offset=i]
-        if b < 0x30 or b > 0x39:
-            return None
-        v = v * 10 + Int(b - 0x30)
-    return v

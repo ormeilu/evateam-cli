@@ -2,7 +2,7 @@
 from eva.args import Args
 from eva.writes import preview_write
 from eva.client import Client, Reply
-from eva.json import JsonDoc, J_OBJ
+from eva.json import JsonDoc
 from eva.render import Out, pad, clip
 from eva.common import (
     split_csv,
@@ -92,7 +92,7 @@ def watched_by(field: String) -> List[String]:
 
 def task_get(client: Client, args: Args, ui: Out) raises:
     args.check_known(["fields", "json", "format", "full", "verbose", "v"])
-    var code = args.need(2, "task code, e.g. eva task get DEV-12")
+    var code = args.need[2]("task code, e.g. eva task get DEV-12")
     var fields = fields_from(args, TASK_FIELDS)
     # Multi-select custom fields come back only by name; ask for each.
     var multi = List[MultiSelect]()
@@ -113,7 +113,7 @@ def task_get(client: Client, args: Args, ui: Out) raises:
         # Only what was asked for: the server adds ids, and a dotted path
         # comes back nested. A multi-select prints as its value names.
         for f in split_csv(args.get("fields")):
-            print(f + ": " + (value_names(d, d.path(t, f)) if f.find(".") < 0 else column_text(d, t, f)))
+            print(f + ": " + (value_names(d, d.path(t, f)) if "." not in f else column_text(d, t, f)))
         return
     print(ui.bold(d.text_at(t, "code")) + "  " + String(d.text_at(t, "name").strip()))
     var status = d.text_at(t, "status.name")
@@ -248,13 +248,13 @@ def print_subtasks(d: JsonDoc, list: Int, ui: Out) raises:
         var who = d.text_at(c, "responsible.login")
         print(
             "  "
-            + ui.accent(pad(d.text_at(c, "code"), 12))
+            + ui.accent(pad[12](d.text_at(c, "code")))
             + " "
-            + ui.status(pad(clip(status, 18), 18))
+            + ui.status(pad[18](clip[18](status)))
             + " "
-            + pad(clip(who if who != "" else "-", 18), 18)
+            + pad[18](clip[18](who if who != "" else "-"))
             + " "
-            + clip(d.text_at(c, "name"), 70)
+            + clip[70](d.text_at(c, "name"))
         )
     if limit < n:
         print(ui.dim("  (+" + String(n - limit) + " more subtasks: --full)"))
@@ -409,13 +409,13 @@ def task_list(client: Client, args: Args, ui: Out) raises:
         if status == "":
             status = rd.text_at(t, "cache_status_type")
         print(
-            ui.accent(pad(rd.text_at(t, "code"), 12))
+            ui.accent(pad[12](rd.text_at(t, "code")))
             + " "
-            + ui.status(pad(clip(status, 18), 18))
+            + ui.status(pad[18](clip[18](status)))
             + " "
-            + pad(clip(person(rd, t, "responsible"), 18), 18)
+            + pad[18](clip[18](person(rd, t, "responsible")))
             + " "
-            + clip(rd.text_at(t, "name"), 80)
+            + clip[80](rd.text_at(t, "name"))
         )
     var total = -1
     try:
@@ -510,7 +510,7 @@ def task_create(client: Client, args: Args, ui: Out) raises:
     var raw = args.get("set")
     if raw != "":
         var extra = d.parse(raw)
-        if d.kind(extra) != J_OBJ:
+        if d.kind(extra) != .object:
             raise Error("--set expects a JSON object")
         resolve_set(client, d, extra)
         for i in range(d.len(extra)):
@@ -548,7 +548,7 @@ def task_create(client: Client, args: Args, ui: Out) raises:
 
 def task_delete(client: Client, args: Args, ui: Out) raises:
     args.check_known(["yes", "y", "verbose", "v"])
-    var code = args.need(2, "task code")
+    var code = args.need[2]("task code")
     var t = get_by_code(
         client,
         "CmfTask",
@@ -597,7 +597,7 @@ def build_update(client: Client, args: Args, mut d: JsonDoc, kw: Int) raises -> 
     if raw != "":
         # --set '{"deadline": "2026-12-01"}' merges raw fields.
         var extra = d.parse(raw)
-        if d.kind(extra) != J_OBJ:
+        if d.kind(extra) != .object:
             raise Error("--set expects a JSON object")
         resolve_set(client, d, extra)
         for i in range(d.len(extra)):
@@ -666,7 +666,7 @@ def task_update(client: Client, args: Args, ui: Out) raises:
             "tag",
         ]
     )
-    var code = args.need(2, "task code")
+    var code = args.need[2]("task code")
     var d = JsonDoc()
     var kw = d.object()
     var changed = build_update(client, args, d, kw)
@@ -725,7 +725,7 @@ def task_update(client: Client, args: Args, ui: Out) raises:
 
 def task_links(client: Client, args: Args, ui: Out) raises:
     args.check_known(["verbose", "v", "json", "format"])
-    var code = args.need(2, "task code")
+    var code = args.need[2]("task code")
     var r = get_by_code(
         client,
         "CmfTask",

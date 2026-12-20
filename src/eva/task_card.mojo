@@ -12,7 +12,7 @@ from eva.render import Out
 def task_card(client: Client, args: Args, ui: Out) raises:
     if args.has("json") or args.has("fields") or args.get("format") != "":
         raise Error("--with is a text card; use the individual readers for JSON or field projection")
-    var code = args.need(2, "task code")
+    var code = args.need[2]("task code")
     var sections = split_csv(args.get("with"))
     if args.get("with") == "all":
         sections = ["comments", "attachments", "links", "statuses"]

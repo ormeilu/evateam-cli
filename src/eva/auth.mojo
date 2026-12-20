@@ -116,7 +116,7 @@ def auth_status(args: Args, ui: Out) raises:
 
 def auth_use(args: Args, ui: Out) raises:
     args.check_known(["verbose", "v"])
-    var name = args.need(2, "profile name")
+    var name = args.need[2]("profile name")
     check_profile_name(name)
     var profiles = load_profiles()
     if not profiles.has(name):

@@ -4,7 +4,7 @@
 # Path, Domain, Expires, Secure, HttpOnly for now). Stores cookies per-host and sends them
 # back as a "Cookie: name=value; ..." request header.
 
-from ._url import parse_url, _find
+from ._url import parse_url
 
 
 struct CookieJar(Movable):
@@ -31,8 +31,7 @@ struct CookieJar(Movable):
         var parts = raw.split(";")
         for part in parts:
             var p = String(part)
-            var eq = _find(p, "=")
-            if eq < 0:
+            guard case .some(var eq) = p.find("=") else:
                 continue
             var name = String(p[byte=0:eq])
             var value = String(p[byte = eq + 1 :])

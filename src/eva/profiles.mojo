@@ -83,8 +83,7 @@ def load_profiles() raises -> Profiles:
         text = f.read()
     for raw in text.split("\n"):
         var line = String(raw.strip())
-        var eq = line.find("=")
-        if eq < 0:
+        guard case .some(var eq) = line.find("=") else:
             continue
         var key = String(line[byte=0:eq])
         var val = String(line[byte = eq + 1 :])
@@ -99,7 +98,8 @@ def load_profiles() raises -> Profiles:
 
 def save_profiles(p: Profiles) raises:
     var path = profiles_path()
-    var slash = path.rfind("/")
+    guard case .some(var slash) = path.rfind("/") else:
+        raise Error("missing profile directory")
     makedirs(String(path[byte=0:slash]), exist_ok=True)
     var text = String()
     if p.default != "":

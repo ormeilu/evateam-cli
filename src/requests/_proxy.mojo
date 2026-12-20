@@ -13,8 +13,6 @@
 # (TLS to the proxy itself). Proxied connections are never pooled (a fresh connection per
 # request) — pooling by proxy endpoint is future work.
 
-from std.ffi import c_int
-from std.memory.alloc import unsafe_alloc
 from ._url import URL, parse_url
 from ._net import TCPSocket
 from .exceptions import ProxyError
@@ -66,21 +64,18 @@ def tunnel_connect(
     var req = "CONNECT " + authority + " HTTP/1.1\r\nHost: " + authority + "\r\n\r\n"
     sock.send_all(req)
 
-    var buf = unsafe_alloc[UInt8](1)
+    var buf = Array[UInt8, 1](fill=0)
     var data = List[UInt8]()
     while True:
-        var n = sock._recv_raw(buf, 1)
-        if n <= c_int(0):
-            buf.unsafe_free()
+        guard sock._recv_raw(buf) > 0 else:
             raise ProxyError("proxy closed connection during CONNECT", host=target_host)
-        data.append(buf[unsafe_offset=0])
+        data.append(buf[0])
         if _ends_crlf_crlf(data):
             break
-    buf.unsafe_free()
 
     var head = _bytes_to_string(data)
     var status = _parse_status(head)
-    if status < 200 or status >= 300:
+    guard 200 <= status < 300 else:
         raise ProxyError(
             String(t"proxy CONNECT to {authority} failed with status {status}"),
             host=target_host,

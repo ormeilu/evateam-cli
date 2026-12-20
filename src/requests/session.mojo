@@ -6,20 +6,20 @@
 
 from ._url import parse_url, build_query_string, url_encode
 from ._http import build_request, parse_response, parse_headers, ParsedResponse
-from ._net import TCPSocket
+from ._net import TCPSocket, CHUNK_SIZE
 from ._dns import resolve as _dns_resolve
 from ._tls import TLSConnection, TLSSessionCache
 from ._cookies import CookieJar
 from ._streaming import StreamingConn
-from ._pool import KeptAliveConn
+from ._pool import KeptAliveConn, _find_crlf_crlf
 from ._net import ResolvedAddress
 from ._url import URL
+from ._numbers import _parse_uint
 from ._proxy import select_proxy, tunnel_connect
 from .models import Response, Headers
 from .exceptions import RequestException, URLRequired, TooManyRedirects
 from std.memory import OwnedPointer
-from std.memory.alloc import unsafe_alloc
-from std.ffi import c_int, OwnedDLHandle
+from std.ffi import OwnedDLHandle
 
 
 struct Session(Movable):
@@ -533,7 +533,7 @@ struct Session(Movable):
         typed-``raises`` reason as ``_connect_new``."""
         var sock = TCPSocket()
         var tls = TLSConnection()
-        var target_is_ipv6 = _find(host, ":") >= 0
+        var target_is_ipv6 = ":" in host
         if is_https:
             try:
                 sock.connect_ip(ip, proxy.port, timeout)
@@ -576,30 +576,19 @@ struct Session(Movable):
         """
         # Read bytes until we find the \r\n\r\n header terminator, plus any leftover body bytes.
         var header_buf = List[UInt8]()
-        var term_found = False
-        var tmp = unsafe_alloc[UInt8](8192)
-        while not term_found:
-            var n = tls._ssl_read_raw(tmp, 8192) if is_https else sock._recv_raw(tmp, 8192)
-            if n > c_int(0):
-                var count = Int(n)
-                for i in range(count):
-                    header_buf.append(tmp[unsafe_offset=i])
-                # Check for \r\n\r\n in the buffer.
-                if _contains_term(header_buf):
-                    term_found = True
-            else:
-                break
-        tmp.unsafe_free()
+        var tmp = Array[UInt8, CHUNK_SIZE](fill=0)
+        var body_start = -1
+        while body_start < 0:
+            var n = tls._ssl_read_raw(tmp) if is_https else sock._recv_raw(tmp)
+            guard n > 0 else:
+                tls.close()
+                sock.close()
+                raise RequestException("streaming: incomplete response headers")
+            for i in range(Int(n)):
+                header_buf.append(tmp[i])
+            body_start = _find_crlf_crlf(header_buf)
 
-        if not term_found:
-            tls.close()
-            sock.close()
-            raise RequestException("streaming: incomplete response headers")
-
-        # Split header bytes from leftover body bytes at the terminator.
-        var sep = _find_in_list(header_buf, _crlf_crlf())
-        var head_str = _list_slice_to_string(header_buf, 0, sep)
-        var body_start = sep + 4
+        var head_str = _list_slice_to_string(header_buf, 0, body_start - 4)
         var leftover = List[UInt8]()
         for i in range(body_start, len(header_buf)):
             leftover.append(header_buf[i])
@@ -611,7 +600,7 @@ struct Session(Movable):
         var te = ph.headers.get("transfer-encoding", String(""))
         var cl_str = ph.headers.get("content-length", String(""))
         var chunked = _to_lower(te) == "chunked"
-        var cl = _parse_content_length(cl_str)
+        var cl = _parse_uint[10](cl_str)
         var hdrs = Headers()
         for entry in ph.headers.items():
             hdrs._data[entry.key] = entry.value
@@ -628,8 +617,8 @@ struct Session(Movable):
         tls._disown()
 
         var content_length = -1
-        if cl != None:
-            content_length = cl.value()
+        if case .some(var length) = cl:
+            content_length = length
         var conn = StreamingConn(fd, libssl_handle^, ssl_ptr^, leftover^, content_length, chunked)
         var conn_ptr = OwnedPointer[StreamingConn](conn^)
 
@@ -848,7 +837,7 @@ def _resolve_redirect(base_url: String, location: String) raises -> String:
     - Relative:        "path"              → "scheme://host/current_dir/path"
     """
     # Absolute URL (has "://")
-    if _find(location, "://") >= 0:
+    if "://" in location:
         return location
 
     # Parse the base URL to get scheme + host.
@@ -866,84 +855,10 @@ def _resolve_redirect(base_url: String, location: String) raises -> String:
 
     # Relative: resolve against the current path's directory.
     # Strip the filename from the base path, append the relative location.
-    var last_slash = _find_reverse(base.path, "/")
-    if last_slash >= 0:
-        var dir = String(base.path[byte = 0 : last_slash + 1])
-        return origin + dir + location
-    return origin + "/" + location
-
-
-def _find_reverse(haystack: String, needle: String) -> Int:
-    """Return the byte index of the LAST occurrence of ``needle``, or -1."""
-    var hl = haystack.byte_length()
-    var nl = needle.byte_length()
-    if nl == 0 or hl < nl:
-        return -1
-    var hp = haystack.unsafe_ptr()
-    var np = needle.unsafe_ptr()
-    var i = hl - nl
-    while i >= 0:
-        var matched = True
-        for j in range(nl):
-            if hp[unsafe_offset=i + j] != np[unsafe_offset=j]:
-                matched = False
-                break
-        if matched:
-            return i
-        i -= 1
-    return -1
-
-
-def _find(haystack: String, needle: String) -> Int:
-    """Return the byte index of the first occurrence of ``needle``, or -1."""
-    var hl = haystack.byte_length()
-    var nl = needle.byte_length()
-    if nl == 0 or hl < nl:
-        return -1
-    var hp = haystack.unsafe_ptr()
-    var np = needle.unsafe_ptr()
-    var last = hl - nl
-    for i in range(last + 1):
-        var matched = True
-        for j in range(nl):
-            if hp[unsafe_offset=i + j] != np[unsafe_offset=j]:
-                matched = False
-                break
-        if matched:
-            return i
-    return -1
-
-
-# --- streaming helpers ---
-
-
-def _contains_term(buf: List[UInt8]) -> Bool:
-    """True if the buffer contains the \\r\\n\\r\\n header terminator."""
-    return _find_in_list(buf, _crlf_crlf()) >= 0
-
-
-def _crlf_crlf() -> List[UInt8]:
-    """The byte sequence \\r\\n\\r\\n (HTTP header terminator)."""
-    var n: List[UInt8] = [0x0D, 0x0A, 0x0D, 0x0A]
-    return n^
-
-
-def _find_in_list(buf: List[UInt8], needle: List[UInt8]) -> Int:
-    """Return the byte index of the first occurrence of ``needle`` in ``buf``, or -1."""
-    var bl = len(buf)
-    var nl = len(needle)
-    if nl == 0 or bl < nl:
-        return -1
-    var last = bl - nl
-    for i in range(last + 1):
-        var matched = True
-        for j in range(nl):
-            if buf[i + j] != needle[j]:
-                matched = False
-                break
-        if matched:
-            return i
-    return -1
+    guard case .some(var last_slash) = base.path.rfind("/") else:
+        return origin + "/" + location
+    var directory = String(base.path[byte = 0 : last_slash + 1])
+    return origin + directory + location
 
 
 def _list_slice_to_string(buf: List[UInt8], start: Int, end: Int) -> String:
@@ -953,21 +868,6 @@ def _list_slice_to_string(buf: List[UInt8], start: Int, end: Int) -> String:
         slice.append(buf[i])
     var span = Span(slice)
     return String(from_utf8_lossy=span)
-
-
-def _parse_content_length(s: String) -> Optional[Int]:
-    """Parse a Content-Length value (digits) to Int, or None."""
-    if s.byte_length() == 0:
-        return None
-    var sp = s.unsafe_ptr()
-    var n = s.byte_length()
-    var v = 0
-    for i in range(n):
-        var b = sp[unsafe_offset=i]
-        if b < 0x30 or b > 0x39:
-            return None
-        v = v * 10 + Int(b - 0x30)
-    return v
 
 
 def _ascii_lower(s: String) -> String:
@@ -983,18 +883,15 @@ def _ascii_lower(s: String) -> String:
 
 def _origin(url: String) -> String:
     """scheme://host[:port], lower-cased: what a credential is bound to."""
-    var start = url.find("://")
-    if start < 0:
+    guard case .some(var start) = url.find("://") else:
         return _ascii_lower(url)
     var rest = String(url[byte = start + 3 :])
     var end = rest.byte_length()
     for sep in ["/", "?", "#"]:
-        var k = rest.find(sep)
-        if k >= 0 and k < end:
-            end = k
+        if case .some(var k) = rest.find(sep):
+            end = min(end, k)
     var authority = String(rest[byte=0:end])
-    var at = authority.rfind("@")
-    if at >= 0:
+    if case .some(var at) = authority.rfind("@"):
         var host_part = String(authority[byte = at + 1 :])
         authority = host_part^
     return _ascii_lower(String(url[byte=0:start]) + "://" + authority)

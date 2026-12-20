@@ -21,12 +21,12 @@ DARWIN = sys.platform == "darwin"
 # Loaded by the binary, by libKGENCompilerRTShared at run time, or (libssl,
 # libcrypto) by eva's TLS layer with dlopen.
 LIBS = (
-    ["libKGENCompilerRTShared.dylib", "libAsyncRTRuntimeGlobals.dylib", "libMSupportGlobals.dylib",
-     "libssl.3.dylib", "libcrypto.3.dylib"]
+    ["libKGENCompilerRTShared.dylib", "libAsyncRTRuntimeGlobals.so", "libMSupportGlobals.dylib",
+     "libLLVMSupport.dylib", "libssl.3.dylib", "libcrypto.3.dylib"]
     if DARWIN
     # Modular's runtime needs GLIBCXX_3.4.30 (GCC 12+), newer than RHEL 9 has.
     else ["libKGENCompilerRTShared.so", "libAsyncRTRuntimeGlobals.so", "libMSupportGlobals.so",
-          "libssl.so.3", "libcrypto.so.3", "libstdc++.so.6", "libgcc_s.so.1"]
+          "libLLVMSupport.so", "libssl.so.3", "libcrypto.so.3", "libstdc++.so.6", "libgcc_s.so.1"]
 )
 
 # Shipped licence file name -> (conda package, file in its info/licenses).

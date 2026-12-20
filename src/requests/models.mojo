@@ -133,22 +133,14 @@ struct Response(Movable, Writable):
         For non-streaming responses, returns the full content as a single chunk.
         """
         if self._stream_conn == None:
-            var single: List[List[UInt8]] = []
-            var copy = List[UInt8]()
-            for b in self.content:
-                copy.append(b)
-            single.append(copy^)
-            return single^
+            return [self.content.copy()]
+        guard chunk_size > 0 and chunk_size <= Int(Int32.max) else:
+            raise Error("chunk size must be a positive 32-bit integer")
         var chunks: List[List[UInt8]] = []
         while True:
-            var chunk_opt = self._stream_conn.value()[].read_chunk(chunk_size)
-            if chunk_opt == None:
+            guard case .some(var chunk) = self._stream_conn.value()[].read_chunk(chunk_size) else:
                 break
-            # Copy bytes out of the borrowed Optional value (can't move out of .value() directly).
-            var chunk_copy = List[UInt8]()
-            for b in chunk_opt.value():
-                chunk_copy.append(b)
-            chunks.append(chunk_copy^)
+            chunks.append(chunk^)
         # Stream drained; drop the connection.
         self._stream_conn = None
         return chunks^
@@ -228,10 +220,9 @@ struct Response(Movable, Writable):
         if self._stream_conn == None:
             return
         while True:
-            var chunk = self._stream_conn.value()[].read_chunk(8192)
-            if chunk == None:
+            guard case .some(var chunk) = self._stream_conn.value()[].read_chunk(8192) else:
                 break
-            for b in chunk.value():
+            for b in chunk:
                 self.content.append(b)
         self._stream_conn = None
 

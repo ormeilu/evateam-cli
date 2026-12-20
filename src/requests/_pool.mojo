@@ -15,10 +15,9 @@
 
 from std.ffi import external_call, OwnedDLHandle, c_int
 from std.memory import OwnedPointer
-from std.memory.alloc import unsafe_alloc
+from ._net import CHUNK_SIZE
+from ._numbers import _parse_uint
 from .exceptions import ConnectionError, SSLError, NO_RESPONSE
-
-comptime CHUNK_SIZE = 8192
 
 
 struct KeptAliveConn(Movable):
@@ -109,11 +108,15 @@ struct KeptAliveConn(Movable):
             offset += Int(sent)
             remaining -= Int(sent)
 
-    def _recv_once(mut self, buf: Pointer[UInt8, MutUntrackedOrigin], max_bytes: Int) raises -> c_int:
+    def _recv_once[
+        n: Int
+    ](mut self, mut buf: Array[UInt8, n]) raises -> c_int where (
+        n > 0 and n <= CHUNK_SIZE
+    ) else "expected a nonempty buffer of at most one read chunk":
         """One recv()/SSL_read() call. Returns byte count, or <=0 on close/error."""
         if self.is_https:
-            return self.libssl.value()[].call["SSL_read", c_int](self.ssl.value(), buf, c_int(max_bytes))
-        return external_call["recv", c_int](self.fd, buf, c_int(max_bytes), c_int(0))
+            return self.libssl.value()[].call["SSL_read", c_int](self.ssl.value(), buf.unsafe_ptr(), c_int(n))
+        return external_call["recv", c_int](self.fd, buf.unsafe_ptr(), c_int(n), c_int(0))
 
     def recv_framed(mut self, method: String, mut reusable: Bool) raises -> List[UInt8]:
         """Read exactly one HTTP response and return the raw bytes (headers + framed body).
@@ -132,19 +135,18 @@ struct KeptAliveConn(Movable):
         """
         reusable = False
         var raw = List[UInt8]()
-        var buf = unsafe_alloc[UInt8](CHUNK_SIZE)
+        var buf = Array[UInt8, CHUNK_SIZE](fill=0)
 
         # Phase 1: read until the \r\n\r\n header terminator.
         var hdr_end = -1
         while hdr_end < 0:
-            var n = self._recv_once(buf, CHUNK_SIZE)
+            var n = self._recv_once(buf)
             if n <= c_int(0):
-                buf.unsafe_free()
                 if len(raw) == 0:
                     raise ConnectionError(NO_RESPONSE + ": the connection closed or timed out before any reply")
                 raise ConnectionError(NO_RESPONSE + ": the reply ended inside its headers")
             for i in range(Int(n)):
-                raw.append(buf[unsafe_offset=i])
+                raw.append(buf[i])
             hdr_end = _find_crlf_crlf(raw)
 
         # Parse framing from the header block.
@@ -162,33 +164,32 @@ struct KeptAliveConn(Movable):
         elif cl >= 0:
             # Content-Length: read until we have exactly cl body bytes.
             while body_have < cl:
-                var n = self._recv_once(buf, CHUNK_SIZE)
+                var n = self._recv_once(buf)
                 if n <= c_int(0):
                     break
                 for i in range(Int(n)):
-                    raw.append(buf[unsafe_offset=i])
+                    raw.append(buf[i])
                 body_have += Int(n)
             reusable = (not conn_close) and body_have >= cl
         elif chunked:
             # Chunked: read until the terminating 0-size chunk (…\r\n0\r\n\r\n).
             while not _has_chunk_terminator(raw, hdr_end):
-                var n = self._recv_once(buf, CHUNK_SIZE)
+                var n = self._recv_once(buf)
                 if n <= c_int(0):
                     break
                 for i in range(Int(n)):
-                    raw.append(buf[unsafe_offset=i])
+                    raw.append(buf[i])
             reusable = (not conn_close) and _has_chunk_terminator(raw, hdr_end)
         else:
             # No framing → body delimited by connection close. Read to EOF; not reusable.
             while True:
-                var n = self._recv_once(buf, CHUNK_SIZE)
+                var n = self._recv_once(buf)
                 if n <= c_int(0):
                     break
                 for i in range(Int(n)):
-                    raw.append(buf[unsafe_offset=i])
+                    raw.append(buf[i])
             reusable = False
 
-        buf.unsafe_free()
         return raw^
 
     def _disown(mut self):
@@ -295,8 +296,7 @@ def _header_value(head: String, name_lower: String) -> Optional[String]:
     var lines = head.split("\r\n")
     for i in range(1, len(lines)):
         var line = String(lines[i])
-        var colon = _find(line, ":")
-        if colon <= 0:
+        guard case .some(var colon) = line.find(":") else:
             continue
         var key = _to_lower(_strip(String(line[byte=0:colon])))
         if key == name_lower:
@@ -306,34 +306,23 @@ def _header_value(head: String, name_lower: String) -> Optional[String]:
 
 def _header_content_length(head: String) -> Int:
     """Content-Length as Int, or -1 if absent/malformed."""
-    var v = _header_value(head, "content-length")
-    if v == None:
+    guard case .some(var s) = _header_value(head, "content-length") else:
         return -1
-    var s = v.value()
-    var sp = s.unsafe_ptr()
-    var val = 0
-    var seen = False
-    for i in range(s.byte_length()):
-        var b = sp[unsafe_offset=i]
-        if b < 0x30 or b > 0x39:
-            return -1 if not seen else val
-        val = val * 10 + Int(b - 0x30)
-        seen = True
-    return val if seen else -1
+    guard case .some(var length) = _parse_uint[10](s) else:
+        return -1
+    return length
 
 
 def _header_is_chunked(head: String) -> Bool:
-    var v = _header_value(head, "transfer-encoding")
-    if v == None:
+    guard case .some(var value) = _header_value(head, "transfer-encoding") else:
         return False
-    return _find(_to_lower(v.value()), "chunked") >= 0
+    return "chunked" in _to_lower(value)
 
 
 def _header_conn_close(head: String) -> Bool:
-    var v = _header_value(head, "connection")
-    if v == None:
+    guard case .some(var value) = _header_value(head, "connection") else:
         return False
-    return _find(_to_lower(v.value()), "close") >= 0
+    return "close" in _to_lower(value)
 
 
 def _strip(s: String) -> String:
@@ -347,22 +336,3 @@ def _strip(s: String) -> String:
     while hi > lo and (sp[unsafe_offset=hi - 1] == 0x20 or sp[unsafe_offset=hi - 1] == 0x09):
         hi -= 1
     return String(s[byte=lo:hi])
-
-
-def _find(haystack: String, needle: String) -> Int:
-    """Byte index of the first occurrence of ``needle``, or -1."""
-    var hl = haystack.byte_length()
-    var nl = needle.byte_length()
-    if nl == 0 or hl < nl:
-        return -1
-    var hp = haystack.unsafe_ptr()
-    var np = needle.unsafe_ptr()
-    for i in range(hl - nl + 1):
-        var matched = True
-        for j in range(nl):
-            if hp[unsafe_offset=i + j] != np[unsafe_offset=j]:
-                matched = False
-                break
-        if matched:
-            return i
-    return -1

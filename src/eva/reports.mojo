@@ -54,12 +54,11 @@ def time_report(client: Client, args: Args, ui: Out) raises:
         v = d.string(args.get("project", "p"))
         c = d.triple("project.code", "==", v)
         d.push(filter, c)
-    var rows = collect_rows(
+    var rows = collect_rows[10000](
         client,
         "CmfTimeTrackerHistory",
         d.dump(filter),
         "project.code,start_date,time_spent,history_type",
-        10000,
         "start_date",
     )
     var groups = List[TimeGroup]()

@@ -2,19 +2,19 @@
 from eva.args import Args
 from eva.client import Client
 from eva.common import simple_list, split_csv, quote_str
-from eva.json import JsonDoc, J_ARR, J_STR
+from eva.json import JsonDoc
 from eva.render import Out
 
 
 def validate_bql(d: JsonDoc, node: Int, depth: Int = 0) raises:
-    if depth > 32 or d.kind(node) != J_ARR:
+    if depth > 32 or d.kind(node) != .array:
         raise Error("BQL must be an array with nesting at most 32")
     var n = d.len(node)
     if n == 0:
         # [] matches everything, which a bulk change must never inherit.
         raise Error("empty BQL expression; it would match every task")
     var first = d.at(node, 0)
-    if d.kind(first) == J_ARR:
+    if d.kind(first) == .array:
         for i in range(n):
             validate_bql(d, d.at(node, i), depth + 1)
         return
@@ -24,7 +24,7 @@ def validate_bql(d: JsonDoc, node: Int, depth: Int = 0) raises:
             raise Error("invalid BQL boolean expression")
         for i in range(1, n):
             validate_bql(d, d.at(node, i), depth + 1)
-    elif n != 3 or d.kind(first) != J_STR or d.kind(d.at(node, 1)) != J_STR or op == "":
+    elif n != 3 or d.kind(first) != .string or d.kind(d.at(node, 1)) != .string or op == "":
         raise Error("invalid BQL predicate; expected [field,operator,value]")
 
 

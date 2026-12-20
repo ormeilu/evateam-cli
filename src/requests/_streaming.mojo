@@ -9,10 +9,6 @@ from std.memory import OwnedPointer
 from std.memory.alloc import unsafe_alloc
 
 
-# POSIX constants (mirror _net.mojo / _tls.mojo).
-comptime CHUNK_SIZE = 8192
-
-
 struct StreamingConn(Movable):
     """A live connection for streaming response bodies.
 

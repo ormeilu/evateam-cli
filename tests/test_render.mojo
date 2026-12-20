@@ -1,6 +1,8 @@
 from std.testing import assert_equal, assert_true, assert_false, TestSuite
 
 from eva.render import (
+    Out,
+    supports_color,
     clip,
     defuse_fence,
     fence_lines,
@@ -50,12 +52,36 @@ def test_text_to_html_escapes() raises:
     assert_equal(text_to_html("<script>&"), "<p>&lt;script&gt;&amp;</p>")
 
 
+def test_terminal_styles() raises:
+    assert_true(supports_color("xterm-256color", ""))
+    assert_true(supports_color("screen", "truecolor"))
+    assert_false(supports_color("dumb", ""))
+    var ui = Out(False)
+    ui.tty = True
+    ui.color = True
+    assert_equal(ui.bold("a"), "\x1b[1ma\x1b[0m")
+    assert_equal(ui.dim("a"), "\x1b[2ma\x1b[0m")
+    assert_equal(ui.accent("a"), "\x1b[94ma\x1b[0m")
+    assert_equal(ui.status("Done"), "\x1b[32mDone\x1b[0m")
+    assert_equal(ui.status("В работе"), "\x1b[33mВ работе\x1b[0m")
+    assert_equal(ui.status("Open"), "\x1b[36mOpen\x1b[0m")
+    ui.color = False
+    assert_equal(ui.bold("a"), "a")
+    ui.tty = False
+    ui.color = True
+    assert_equal(ui.status("Done"), "Done")
+    assert_equal(ui.dim("a"), "a")
+
+
 def test_clip_and_pad_count_code_points() raises:
-    assert_equal(clip("абвгдеё", 4), "абв…")
-    assert_equal(clip("абв", 4), "абв")
-    assert_equal(clip("a\nb", 10), "a b")
-    assert_equal(pad("я", 3), "я  ")
-    assert_equal(pad("long", 2), "long")
+    assert_equal(clip[1]("аб"), "…")
+    assert_equal(clip[1]("а"), "а")
+    assert_equal(pad[0]("a"), "a")
+    assert_equal(clip[4]("абвгдеё"), "абв…")
+    assert_equal(clip[4]("абв"), "абв")
+    assert_equal(clip[10]("a\nb"), "a b")
+    assert_equal(pad[3]("я"), "я  ")
+    assert_equal(pad[2]("long"), "long")
 
 
 def test_defuse_closing_tag_any_case() raises:
@@ -78,12 +104,12 @@ def test_fence_pipe_caps_lines() raises:
     for i in range(25):
         html += "line " + String(i) + "<br>"
     var capped = fence_pipe("X/text", html, False)
-    assert_true(capped.find("line 19") >= 0)
-    assert_false(capped.find("line 20") >= 0)
+    assert_true("line 19" in capped)
+    assert_false("line 20" in capped)
     assert_true(capped.endswith("(+5 more lines: --full)\n"))
     var full = fence_pipe("X/text", html, True)
-    assert_true(full.find("line 24") >= 0)
-    assert_false(full.find("more lines") >= 0)
+    assert_true("line 24" in full)
+    assert_false("more lines" in full)
 
 
 def test_fence_empty_text_prints_nothing() raises:

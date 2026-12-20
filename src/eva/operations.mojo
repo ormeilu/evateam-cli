@@ -7,13 +7,13 @@ from eva.selection import collect_rows
 from eva.task import task_filter, task_update
 from eva.workflow import move_task
 from eva.writes import preview_write
-from eva.json import JsonDoc, J_OBJ
+from eva.json import JsonDoc
 from eva.render import Out
 from eva.term import stdin_is_tty, prompt_line
 
 
 def trash_command(client: Client, args: Args, ui: Out) raises:
-    var sub = args.pos(1)
+    var sub = args.pos[1]()
     if sub == "list" or sub == "":
         args.check_known(
             [
@@ -47,7 +47,7 @@ def trash_command(client: Client, args: Args, ui: Out) raises:
     if sub != "restore":
         raise Error("usage: eva trash list | restore CODE [--yes]")
     args.check_known(["yes", "y", "dry-run", "verbose", "v"])
-    var code = args.need(2, "task code")
+    var code = args.need[2]("task code")
     var r = get_by_code(client, "CmfTask", code, split_csv("id,code,name,cmf_deleted"))
     if r.doc.text_at(r.result, "cmf_deleted") == "false":
         print(code + " is already outside the trash")
@@ -102,7 +102,7 @@ def task_bulk(client: Client, args: Args, ui: Out) raises:
             "v",
         ]
     )
-    var action = args.need(2, "bulk operation: set or move")
+    var action = args.need[2]("bulk operation: set or move")
     if action != "set" and action != "move":
         raise Error("bulk supports set and move")
     if args.get("filter") == "" and args.get("project", "p") == "":
@@ -111,18 +111,18 @@ def task_bulk(client: Client, args: Args, ui: Out) raises:
         raise Error("bulk set requires --set JSON")
     if action == "set" and (args.has("resolution", "r") or args.has("comment", "m") or args.has("path")):
         raise Error("--resolution, -m and --path go with bulk move, not set")
-    var target = args.need(3, "target status") if action == "move" else String("")
+    var target = args.need[3]("target status") if action == "move" else String("")
     # Parse the payload before even resolving the selected set.
     var check = JsonDoc()
     if args.get("set") != "":
         var values = check.parse(args.get("set"))
-        if check.kind(values) != J_OBJ:
+        if check.kind(values) != .object:
             raise Error("--set expects a JSON object")
         if action == "set" and check.len(values) == 0:
             raise Error("nothing to change: --set is empty")
     var d = JsonDoc()
     var filter = task_filter(client, d, args)
-    var rows = collect_rows(client, "CmfTask", d.dump(filter), "code,name", 1000)
+    var rows = collect_rows[1000](client, "CmfTask", d.dump(filter), "code,name")
     var n = rows.doc.len(rows.result)
     print("resolved " + String(n) + " tasks (snapshot; not an atomic transaction)")
     var dry = args.has("dry-run") or not args.has("yes", "y")

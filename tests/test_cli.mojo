@@ -44,9 +44,9 @@ def test_aliases_become_canonical() raises:
     var c = resolve(a)
     assert_equal(c.group, "doc")
     assert_equal(c.sub, "get")
-    assert_equal(a.pos(0), "doc")
-    assert_equal(a.pos(1), "get")
-    assert_equal(a.pos(2), "DOC-1")
+    assert_equal(a.pos[0](), "doc")
+    assert_equal(a.pos[1](), "get")
+    assert_equal(a.pos[2](), "DOC-1")
     var t = Args(["t", "uncomment", "5"])
     assert_equal(resolve(t).sub, "comment-delete")
 
@@ -60,7 +60,7 @@ def test_default_subcommand_adds_no_positional() raises:
 def test_any_keeps_the_argument() raises:
     var a = Args(["search", "gett"])
     assert_equal(resolve(a).sub, ANY)
-    assert_equal(a.pos(1), "gett")
+    assert_equal(a.pos[1](), "gett")
 
 
 def test_unknown_commands_suggest() raises:

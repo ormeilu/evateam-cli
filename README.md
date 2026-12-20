@@ -103,7 +103,7 @@ mise use -g pypi:evateam-cli
 `EVA_NO_UPDATE_CHECK=1` выключает проверку, при заданной `CI` она не
 запускается, а `EVA_UPDATE_CHECK_HOURS=6` меняет интервал на шесть часов.
 
-Архив и wheel весят около 3,5 МБ: бинарник, три рантайм-библиотеки Mojo и
+В архив и wheel входят бинарник, библиотеки Mojo и
 OpenSSL. Из wheel бинарник ставится прямо в `bin/` окружения, Python-обёртки
 нет. Conda-пакет берёт библиотеки из пакета `mojo-compiler` от Modular, и
 окружение pixi вырастает примерно до 300 МБ: этот пакет тянет за собой весь
@@ -358,12 +358,11 @@ EvaTeam работает по JSON-RPC 2.2: каждый вызов — это `
 - `src/eva/client.mojo`: настройки и вызов RPC, выбор набора сертификатов.
 - `src/requests/`: HTTP-клиент на Mojo из
   [mojo-requests-poc](https://github.com/ormeilu/mojo-requests-poc) (Apache-2.0,
-  лицензия лежит рядом), перенесённый на Mojo 1.2. Сокеты и DNS через libc,
+  лицензия лежит рядом), перенесённый на Mojo 1.3. Сокеты и DNS через libc,
   TLS через OpenSSL, который подгружается `dlopen`: сначала из `lib/` рядом с
   бинарником, потом из системы. Python-интеропа в `eva` нет.
-- `src/eva/render.mojo`: вывод в терминал и в пайп, HTML в текст, цвета через
-  [mist](https://github.com/thatstoasty/mist) из канала
-  [modular-community](https://prefix.dev/channels/modular-community).
+- `src/eva/render.mojo` превращает HTML в текст. В терминалах с поддержкой
+  цвета `eva` использует ANSI-коды, в пайп выводит обычный текст.
 - `src/main.mojo`: выбор команды и справка.
 - `src/eva/common.mojo`, `selection.mojo`: поиск объектов, страницы вывода и
   полные выборки с ограничением размера.
@@ -373,13 +372,10 @@ EvaTeam работает по JSON-RPC 2.2: каждый вызов — это `
   проверки дат, выбор полей, сверка записанных значений и предпросмотр.
   В `commands.mojo` остался только произвольный вызов API.
 
-JSON-парсер свой: сборка `emberjson` в modular-community скомпилирована под
-Mojo 1.1 и под 1.2 не загружается.
-
 ## Разработка
 
 ```bash
-pixi run test       # юнит-тесты: 9 наборов, предупреждения компилятора — ошибка
+pixi run test       # юнит-тесты: 17 наборов, предупреждения компилятора — ошибка
 pixi run e2e        # собирает eva и гоняет её против tests/mock_server.py
 pixi run asan       # то же под AddressSanitizer
 pixi run coverage   # покрытие строк src/ юнит-тестами и e2e

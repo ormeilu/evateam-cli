@@ -2,7 +2,7 @@
 from eva.args import Args
 from eva.diagnostics import print_raw_reply
 from eva.client import Client, Reply
-from eva.json import JsonDoc, NO_NODE, J_ARR, J_OBJ
+from eva.json import JsonDoc, NO_NODE
 from eva.render import Out, pad, clip, text_to_html, markdown_to_html
 from eva.common import (
     split_csv,
@@ -37,7 +37,7 @@ def raw_call(client: Client, args: Args, ui: Out) raises:
             "format",
         ]
     )
-    var method = args.need(1, "method, e.g. eva call CmfTask.count --kwargs '{}'")
+    var method = args.need[1]("method, e.g. eva call CmfTask.count --kwargs '{}'")
     var check = JsonDoc()
     var kwargs = args.get("kwargs", "k")
     var a = args.get("args")

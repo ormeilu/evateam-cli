@@ -22,7 +22,7 @@ from eva.render import Out
 
 def doc_children(client: Client, args: Args, ui: Out) raises:
     args.check_known(["depth", "limit", "n", "page", "json", "format", "verbose", "v"])
-    var code = args.need(2, "document code")
+    var code = args.need[2]("document code")
     var depth = args.int_or("depth", "", 1)
     if depth < 1 or depth > 10:
         raise Error("--depth must be between 1 and 10")
@@ -102,7 +102,7 @@ def print_children(
 
 def doc_history(client: Client, args: Args, ui: Out) raises:
     args.check_known(["limit", "n", "page", "json", "format", "verbose", "v"])
-    var id = id_of(client, "CmfDocument", "code", args.need(2, "document code"))
+    var id = id_of(client, "CmfDocument", "code", args.need[2]("document code"))
     var f = filter_eq("parent_id", id)
     var r = page_rows(
         client,
@@ -132,7 +132,7 @@ def doc_history(client: Client, args: Args, ui: Out) raises:
 
 def doc_version(client: Client, args: Args, ui: Out) raises:
     args.check_known(["version", "json", "format", "full", "verbose", "v"])
-    var code = args.need(2, "document code")
+    var code = args.need[2]("document code")
     var id = id_of(client, "CmfDocument", "code", code)
     var version = args.get("version")
     var kw = (
@@ -155,7 +155,7 @@ def doc_version(client: Client, args: Args, ui: Out) raises:
 
 def project_get(client: Client, args: Args, ui: Out) raises:
     args.check_known(["limit", "n", "page", "json", "format", "verbose", "v"])
-    var code = args.need(2, "project code")
+    var code = args.need[2]("project code")
     var project = get_by_code(
         client,
         "CmfProject",
@@ -234,8 +234,8 @@ def test_command(client: Client, args: Args, ui: Out) raises:
             "v",
         ]
     )
-    var cls = "CmfTestcase" if args.pos(0) == "testcase" else "CmfTestplan"
-    var sub = args.pos(1)
+    var cls = "CmfTestcase" if args.pos[0]() == "testcase" else "CmfTestplan"
+    var sub = args.pos[1]()
     if sub == "list" or sub == "":
         var base = filter_eq("project.code", args.get("project", "p")) if args.get("project", "p") != "" else String("")
         simple_list(
@@ -250,8 +250,8 @@ def test_command(client: Client, args: Args, ui: Out) raises:
         )
         return
     if sub != "get":
-        raise Error("unknown " + args.pos(0) + " command " + sub)
-    var code = args.need(2, "testcase or testplan code")
+        raise Error("unknown " + args.pos[0]() + " command " + sub)
+    var code = args.need[2]("testcase or testplan code")
     var r = get_by_code(
         client,
         cls,
@@ -293,9 +293,9 @@ def test_command(client: Client, args: Args, ui: Out) raises:
 
 def ticket_get(client: Client, args: Args, ui: Out) raises:
     args.check_known(["limit", "n", "page", "json", "format", "full", "verbose", "v"])
-    if args.pos(1) != "get":
+    if args.pos[1]() != "get":
         raise Error("usage: eva ticket get CODE")
-    var code = args.need(2, "ticket code")
+    var code = args.need[2]("ticket code")
     var r = get_by_code(
         client,
         "CmfTask",

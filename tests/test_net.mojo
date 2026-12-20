@@ -38,11 +38,11 @@ def test_resolve_redirect() raises:
 def test_sockaddr_family_bytes() raises:
     comptime if CompilationTarget.is_macos():
         # u8 sin_len, u8 sin_family, little-endian.
-        assert_equal(_sa_family(2, 16), UInt16(16 | (2 << 8)))
-        assert_equal(_sa_family(30, 28), UInt16(28 | (30 << 8)))
+        assert_equal(_sa_family[16](2), UInt16(16 | (2 << 8)))
+        assert_equal(_sa_family[28](30), UInt16(28 | (30 << 8)))
     else:
-        assert_equal(_sa_family(2, 16), UInt16(2))
-        assert_equal(_sa_family(10, 28), UInt16(10))
+        assert_equal(_sa_family[16](2), UInt16(2))
+        assert_equal(_sa_family[28](10), UInt16(10))
 
 
 def test_addrinfo_reads_the_platform_slot() raises:

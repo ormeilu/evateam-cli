@@ -55,17 +55,18 @@ struct Args(Movable):
                 only_positionals = True
                 continue
             var name = String(a[byte=2:]) if a.startswith("--") else String(a[byte=1:])
-            var eq = name.find("=")
-            var key = String(name[byte=0:eq]) if eq >= 0 else name
+            var key = name
+            if case .some(var eq) = name.find("="):
+                key = String(name[byte=0:eq])
             var doc_version = (
                 key == "version"
                 and len(self.positionals) >= 2
-                and (self.pos(0) == "doc" or self.pos(0) == "docs")
-                and (self.pos(1) == "get" or self.pos(1) == "show")
+                and (self.pos[0]() == "doc" or self.pos[0]() == "docs")
+                and (self.pos[1]() == "get" or self.pos[1]() == "show")
             )
             var switch = is_bool_flag(key) and not doc_version
-            if eq >= 0:
-                var value = String(name[byte = eq + 1 :])
+            if key.byte_length() < name.byte_length():
+                var value = String(name[byte = key.byte_length() + 1 :])
                 # --yes=false must not read as yes.
                 if switch and value != "true":
                     raise Error("option --" + key + " is a switch; drop =" + value)
@@ -76,7 +77,7 @@ struct Args(Movable):
                 self.keys.append(name)
                 self.values.append("true")
                 continue
-            if i >= len(argv):
+            guard i < len(argv) else:
                 raise Error("option " + a + " needs a value")
             # `-m $EMPTY --dry-run` must not turn --dry-run into the comment.
             if argv[i].startswith("--") and argv[i].byte_length() > 2:
@@ -122,13 +123,13 @@ struct Args(Movable):
                 return True
         return False
 
-    def pos(self, i: Int) -> String:
+    def pos[i: Int](self) -> String where i >= 0 else "positional index cannot be negative":
         if i < len(self.positionals):
             return self.positionals[i]
         return ""
 
-    def need(self, i: Int, what: String) raises -> String:
-        if i >= len(self.positionals):
+    def need[i: Int](self, what: String) raises -> String where i >= 0 else "positional index cannot be negative":
+        guard i < len(self.positionals) else:
             raise Error("missing " + what)
         return self.positionals[i]
 

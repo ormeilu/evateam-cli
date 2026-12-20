@@ -5,19 +5,22 @@ index, which keeps the type non-recursive. Numbers keep their source text, so
 an id or a timestamp passes through unchanged.
 """
 
-comptime J_NULL = 0
-comptime J_BOOL = 1
-comptime J_NUM = 2
-comptime J_STR = 3
-comptime J_ARR = 4
-comptime J_OBJ = 5
+
+enum JsonKind(Equatable, ImplicitlyCopyable, Writable):
+    case null
+    case boolean
+    case number
+    case string
+    case array
+    case object
+
 
 comptime NO_NODE = -1
 
 
 @fieldwise_init
 struct JNode(Copyable, Movable):
-    var kind: Int
+    var kind: JsonKind
     # String value, number text, or "true"/"false".
     var text: String
     var children: List[Int]
@@ -33,36 +36,36 @@ struct JsonDoc(Movable):
 
     # ---- building ----
 
-    def _add(mut self, kind: Int, text: String) -> Int:
+    def _add(mut self, kind: JsonKind, text: String) -> Int:
         self.nodes.append(JNode(kind, text, List[Int](), List[String]()))
         return len(self.nodes) - 1
 
     def null(mut self) -> Int:
-        return self._add(J_NULL, "")
+        return self._add(.null, "")
 
     def boolean(mut self, v: Bool) -> Int:
-        return self._add(J_BOOL, "true" if v else "false")
+        return self._add(.boolean, "true" if v else "false")
 
     def number(mut self, v: Int) -> Int:
-        return self._add(J_NUM, String(v))
+        return self._add(.number, String(v))
 
     def number_text(mut self, text: String) -> Int:
-        return self._add(J_NUM, text)
+        return self._add(.number, text)
 
     def string(mut self, v: String) -> Int:
-        return self._add(J_STR, v)
+        return self._add(.string, v)
 
     def array(mut self) -> Int:
-        return self._add(J_ARR, "")
+        return self._add(.array, "")
 
     def object(mut self) -> Int:
-        return self._add(J_OBJ, "")
+        return self._add(.object, "")
 
     def push(mut self, arr: Int, child: Int):
         self.nodes[arr].children.append(child)
 
     def reverse_array(mut self, arr: Int) raises:
-        if self.kind(arr) != J_ARR:
+        guard self.kind(arr) == .array else:
             raise Error("expected a JSON array")
         self.nodes[arr].children.reverse()
 
@@ -98,13 +101,13 @@ struct JsonDoc(Movable):
 
     # ---- reading ----
 
-    def kind(self, n: Int) -> Int:
+    def kind(self, n: Int) -> JsonKind:
         if n < 0:
-            return J_NULL
+            return .null
         return self.nodes[n].kind
 
     def is_null(self, n: Int) -> Bool:
-        return n < 0 or self.nodes[n].kind == J_NULL
+        return n < 0 or self.nodes[n].kind == .null
 
     def len(self, n: Int) -> Int:
         if n < 0:
@@ -118,7 +121,7 @@ struct JsonDoc(Movable):
         return self.nodes[n].keys[i]
 
     def get(self, n: Int, key: String) -> Int:
-        if n < 0 or self.nodes[n].kind != J_OBJ:
+        guard self.kind(n) == .object else:
             return NO_NODE
         for i in range(len(self.nodes[n].keys)):
             if self.nodes[n].keys[i] == key:
@@ -136,14 +139,13 @@ struct JsonDoc(Movable):
 
     def text(self, n: Int) -> String:
         """Scalar as display text; "" for null or a missing node."""
-        if n < 0:
-            return ""
-        var k = self.nodes[n].kind
-        if k == J_NULL:
-            return ""
-        if k == J_ARR or k == J_OBJ:
-            return self.dump(n)
-        return clean(self.nodes[n].text)
+        match self.kind(n):
+            case .null:
+                return ""
+            case .array | .object:
+                return self.dump(n)
+            case .boolean | .number | .string:
+                return clean(self.nodes[n].text)
 
     def text_at(self, n: Int, dotted: String) raises -> String:
         return self.text(self.path(n, dotted))
@@ -152,45 +154,49 @@ struct JsonDoc(Movable):
 
     def dump(self, n: Int) -> String:
         var out = String()
-        self._write(n, out, -1, 0)
+        self._write[-1](n, out, 0)
         return out
 
     def dump_pretty(self, n: Int) -> String:
         var out = String()
-        self._write(n, out, 2, 0)
+        self._write[2](n, out, 0)
         return out
 
-    def _write(self, n: Int, mut out: String, indent: Int, depth: Int):
+    def _write[
+        indent: Int
+    ](self, n: Int, mut out: String, depth: Int) where (
+        indent >= -1
+    ) else "use -1 for compact JSON or a nonnegative indent":
         if n < 0:
             out += "null"
             return
         var k = self.nodes[n].kind
-        if k == J_NULL:
+        if k == .null:
             out += "null"
-        elif k == J_BOOL or k == J_NUM:
+        elif k == .boolean or k == .number:
             out += self.nodes[n].text
-        elif k == J_STR:
+        elif k == .string:
             write_quoted(self.nodes[n].text, out)
         else:
             var count = len(self.nodes[n].children)
-            out += "[" if k == J_ARR else "{"
+            out += "[" if k == .array else "{"
             if count == 0:
-                out += "]" if k == J_ARR else "}"
+                out += "]" if k == .array else "}"
                 return
             for i in range(count):
                 if i > 0:
                     out += ","
-                if indent >= 0:
+                comptime if indent >= 0:
                     out += "\n"
                     out += " " * (indent * (depth + 1))
-                if k == J_OBJ:
+                if k == .object:
                     write_quoted(self.nodes[n].keys[i], out)
                     out += ": " if indent >= 0 else ":"
-                self._write(self.nodes[n].children[i], out, indent, depth + 1)
-            if indent >= 0:
+                self._write[indent](self.nodes[n].children[i], out, depth + 1)
+            comptime if indent >= 0:
                 out += "\n"
                 out += " " * (indent * depth)
-            out += "]" if k == J_ARR else "}"
+            out += "]" if k == .array else "}"
 
     # ---- parsing ----
 
@@ -302,12 +308,12 @@ struct Parser:
         self.pos = 0
 
     def peek(self) -> Int:
-        if self.pos >= len(self.data):
+        guard self.pos < len(self.data) else:
             return -1
         return Int(self.data[self.pos])
 
-    def fail(self, what: String) raises:
-        raise Error("json: " + what + " at byte " + String(self.pos))
+    def error(self, what: String) -> Error:
+        return Error("json: " + what + " at byte " + String(self.pos))
 
     def skip_ws(mut self):
         while self.pos < len(self.data):
@@ -320,8 +326,8 @@ struct Parser:
     def expect_word(mut self, word: String) raises:
         var w = word.as_bytes()
         for i in range(len(w)):
-            if self.pos + i >= len(self.data) or self.data[self.pos + i] != w[i]:
-                self.fail("expected " + word)
+            guard self.pos + i < len(self.data) and self.data[self.pos + i] == w[i] else:
+                raise self.error("expected " + word)
         self.pos += len(w)
 
     def value(mut self, mut doc: JsonDoc) raises -> Int:
@@ -344,8 +350,7 @@ struct Parser:
             return doc.null()
         if c == 0x2D or (c >= 0x30 and c <= 0x39):
             return self.num(doc)
-        self.fail("unexpected character")
-        return NO_NODE
+        raise self.error("unexpected character")
 
     def obj(mut self, mut doc: JsonDoc) raises -> Int:
         var n = doc.object()
@@ -356,12 +361,12 @@ struct Parser:
             return n
         while True:
             self.skip_ws()
-            if self.peek() != 0x22:
-                self.fail("expected object key")
+            guard self.peek() == 0x22 else:
+                raise self.error("expected object key")
             var key = self.str()
             self.skip_ws()
-            if self.peek() != 0x3A:
-                self.fail("expected ':'")
+            guard self.peek() == 0x3A else:
+                raise self.error("expected ':'")
             self.pos += 1
             self.skip_ws()
             var v = self.value(doc)
@@ -375,7 +380,7 @@ struct Parser:
             if c == 0x7D:
                 return n
             self.pos -= 1
-            self.fail("expected ',' or '}'")
+            raise self.error("expected ',' or '}'")
 
     def arr(mut self, mut doc: JsonDoc) raises -> Int:
         var n = doc.array()
@@ -396,7 +401,7 @@ struct Parser:
             if c == 0x5D:
                 return n
             self.pos -= 1
-            self.fail("expected ',' or ']'")
+            raise self.error("expected ',' or ']'")
 
     def num(mut self, mut doc: JsonDoc) raises -> Int:
         var start = self.pos
@@ -409,8 +414,8 @@ struct Parser:
         return doc.number_text(String(self.src[byte = start : self.pos]))
 
     def hex4(mut self) raises -> Int:
-        if self.pos + 4 > len(self.data):
-            self.fail("short \\u escape")
+        guard self.pos + 4 <= len(self.data) else:
+            raise self.error("short \\u escape")
         var v = 0
         for i in range(4):
             v = v * 16 + hex_value(Int(self.data[self.pos + i]))
@@ -422,8 +427,8 @@ struct Parser:
         var out = String()
         var start = self.pos
         while True:
-            if self.pos >= len(self.data):
-                self.fail("unterminated string")
+            guard self.pos < len(self.data) else:
+                raise self.error("unterminated string")
             var c = Int(self.data[self.pos])
             if c == 0x22:
                 if self.pos > start:
@@ -464,5 +469,5 @@ struct Parser:
                 out += chr(cp)
             else:
                 self.pos -= 1
-                self.fail("bad escape")
+                raise self.error("bad escape")
             start = self.pos

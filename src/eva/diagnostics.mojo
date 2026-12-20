@@ -5,26 +5,25 @@ from eva.args import Args
 from eva.client import Client, Reply, new_callid
 from eva.render import Out, clip
 from eva.state import PrivateCache, server_key, stdout_is_file
-from eva.json import JsonDoc, J_OBJ, J_ARR, J_STR, J_BOOL, clean
+from eva.json import JsonDoc, clean
 from eva.dates import now_epoch, local_time, epoch_of, date_text
 
 
 def public_address(url: String) -> String:
     """Origin only: userinfo, query parameters and paths may contain secrets."""
-    var sep = url.find("://")
-    var start = sep + 3 if sep >= 0 else 0
+    var start = 0
+    if case .some(var sep) = url.find("://"):
+        start = sep + 3
     var rest = String(url[byte=start:])
     var end = rest.byte_length()
     for char in ["/", "?", "#"]:
-        var at = rest.find(char)
-        if at >= 0:
+        if case .some(var at) = rest.find(char):
             end = min(end, at)
     var authority = String(rest[byte=0:end])
-    var user = authority.rfind("@")
-    if user >= 0:
+    if case .some(var user) = authority.rfind("@"):
         var host = String(authority[byte = user + 1 :])
         authority = host^
-    var scheme = String(url[byte=0:start]) if sep >= 0 else String("")
+    var scheme = String(url[byte=0:start])
     return clean(scheme + authority)
 
 
@@ -33,7 +32,7 @@ def _context_projects(client: Client) raises:
         "CmfProject.list",
         '{"fields":["id","code","name"],"slice":[0,9],"order_by":["code","id"]}',
     )
-    if projects.doc.kind(projects.result) != J_ARR:
+    if projects.doc.kind(projects.result) != .array:
         raise Error("projects unavailable")
     var total = projects.doc.len(projects.result)
     var count = min(8, total)
@@ -63,7 +62,7 @@ def _context_projects(client: Client) raises:
             var order = d.str_array([String("id")])
             d.set(kw, "order_by", order)
             var tasks = client.call("CmfTask.list", d.dump(kw))
-            if tasks.doc.kind(tasks.result) != J_ARR:
+            if tasks.doc.kind(tasks.result) != .array:
                 raise Error("open counts unavailable")
             partial = tasks.doc.len(tasks.result) > 2000
             for i in range(min(2000, tasks.doc.len(tasks.result))):
@@ -85,7 +84,7 @@ def _context_projects(client: Client) raises:
             label = "(hidden project)"
         var n = ">=" + String(counts[i])
         var open_text = "open " + n if available and ids[i] != "" else String("open unavailable")
-        print("  " + clip(label, 20) + "  " + open_text + "  " + clip(projects.doc.text_at(item, "name"), 52))
+        print("  " + clip[20](label) + "  " + open_text + "  " + clip[52](projects.doc.text_at(item, "name")))
     print(
         "open counts: sampled visible tasks only; one batch, cap 2000; >= is a lower bound"
         + (" (capped or hidden rows)" if partial else " (completeness not independently checked)")
@@ -114,7 +113,7 @@ def _context_activity(client: Client) raises:
     var order = d.str_array([String("-cmf_modified_at"), String("id")])
     d.set(kw, "order_by", order)
     var tasks = client.call("CmfTask.list", d.dump(kw))
-    if tasks.doc.kind(tasks.result) != J_ARR:
+    if tasks.doc.kind(tasks.result) != .array:
         raise Error("activity unavailable")
     var count = 0
     var partial = tasks.doc.len(tasks.result) > 200
@@ -144,8 +143,8 @@ def context(client: Client, args: Args, ui: Out, update: String = "") raises:
     `update` is the line about a newer eva release, if one is known.
     """
     args.check_known(["verbose", "v", "full"])
-    print(ui.bold("EvaTeam context") + "  " + clip(public_address(client.cfg.url), 100))
-    print("config: " + clip(client.cfg.source, 120))
+    print(ui.bold("EvaTeam context") + "  " + clip[100](public_address(client.cfg.url)))
+    print("config: " + clip[120](client.cfg.source))
     if update != "":
         print("update: " + update)
     try:
@@ -153,7 +152,7 @@ def context(client: Client, args: Args, ui: Out, update: String = "") raises:
         var login = user.doc.text_at(user.result, "login")
         if login == "":
             raise Error("login unavailable")
-        print("login: " + clip(login, 70) + "  " + clip(user.doc.text_at(user.result, "name"), 50))
+        print("login: " + clip[70](login) + "  " + clip[50](user.doc.text_at(user.result, "name")))
     except:
         print("login: unavailable (server or rights)")
     try:
@@ -228,7 +227,7 @@ def schema_classes(query: String = "", json: Bool = False):
     var d = JsonDoc()
     var result = d.array()
     for cls in SCHEMA_CLASSES.split(","):
-        if query != "" and String(cls).lower().find(query.lower()) < 0:
+        if query != "" and query.lower() not in String(cls).lower():
             continue
         if json:
             var item = d.string(String(cls))
@@ -248,40 +247,40 @@ def _supported_class(cls: String) -> Bool:
 
 def _schema_fields(doc: JsonDoc, fields: Int) raises -> String:
     """Allowlist field metadata, never retain the full get_meta response."""
-    if doc.kind(fields) != J_OBJ:
+    if doc.kind(fields) != .object:
         raise Error("schema metadata has no fields object")
     var out = JsonDoc()
     var root = out.object()
     for i in range(doc.len(fields)):
         var name = doc.key_at(fields, i)
         var field = doc.at(fields, i)
-        if doc.kind(field) != J_OBJ:
+        if doc.kind(field) != .object:
             continue
         var item = out.object()
         for key in ["widget", "caption", "model"]:
             var n = doc.get(field, key)
-            if doc.kind(n) == J_STR:
+            if doc.kind(n) == .string:
                 out.set_str(item, key, doc.text(n))
         for key in ["nullable", "virtual", "api_allow"]:
             var n = doc.get(field, key)
-            if doc.kind(n) == J_BOOL:
+            if doc.kind(n) == .boolean:
                 var value = out.boolean(doc.text(n) == "true")
                 out.set(item, key, value)
         var choices = doc.get(field, "choices")
-        if doc.kind(choices) == J_OBJ:
+        if doc.kind(choices) == .object:
             var options = out.object()
             for j in range(doc.len(choices)):
                 var value = doc.at(choices, j)
-                if doc.kind(value) != J_OBJ and doc.kind(value) != J_ARR:
+                if doc.kind(value) != .object and doc.kind(value) != .array:
                     var scalar = out.parse(doc.dump(value))
                     out.set(options, doc.key_at(choices, j), scalar)
             out.set(item, "choices", options)
         var models = doc.get(field, "models")
-        if doc.kind(models) == J_ARR:
+        if doc.kind(models) == .array:
             var values = out.array()
             for j in range(doc.len(models)):
                 var n = doc.at(models, j)
-                if doc.kind(n) == J_STR:
+                if doc.kind(n) == .string:
                     var value = out.string(doc.text(n))
                     out.push(values, value)
             out.set(item, "models", values)
@@ -355,7 +354,7 @@ def schema(client: Client, args: Args, ui: Out) raises:
             args.has("json") or args.get("format") == "json",
         )
         return
-    var cls = args.need(1, "class name, e.g. CmfTask (or --classes)")
+    var cls = args.need[1]("class name, e.g. CmfTask (or --classes)")
     var text = schema_metadata(client, cls, args.has("refresh"))
     var d = JsonDoc()
     var root = d.parse(text)
@@ -383,7 +382,7 @@ def schema(client: Client, args: Args, ui: Out) raises:
         var caption = d.text_at(field, "caption")
         var widget = d.text_at(field, "widget")
         var haystack = (name + " " + caption + " " + widget + " " + models + " " + model).lower()
-        if query != "" and haystack.find(query) < 0:
+        if query != "" and query not in haystack:
             continue
         d.set(selected, name, field)
     if args.has("json") or args.get("format") == "json":
@@ -410,8 +409,8 @@ def schema(client: Client, args: Args, ui: Out) raises:
             line += "  " + caption
         var choices = d.text_at(field, "choices")
         if choices != "":
-            line += "  choices: " + clip(choices, 100)
-        print(clip(line, 200))
+            line += "  choices: " + clip[100](choices)
+        print(clip[200](line))
     print(
         "shown "
         + String(shown)
@@ -445,7 +444,7 @@ def print_raw_reply(r: Reply, args: Args, ui: Out) raises:
     var lines = text.split("\n")
     for i in range(min(40, len(lines))):
         # A single enormous JSON string must not defeat the line bound.
-        print(clip(String(lines[i]), 160))
+        print(clip[160](String(lines[i])))
     print(
         "raw reply: "
         + String(text.byte_length())
@@ -459,16 +458,11 @@ def print_raw_reply(r: Reply, args: Args, ui: Out) raises:
 def error_hint(message: String) -> String:
     """Advice only: callers retain the original server message and exit status."""
     var text = message.lower()
-    if (
-        text.find("required") >= 0
-        or text.find("mandatory") >= 0
-        or text.find("обязател") >= 0
-        or text.find("необходимо заполнить") >= 0
-    ):
+    if "required" in text or "mandatory" in text or "обязател" in text or "необходимо заполнить" in text:
         return (
             "Supply required values with --set JSON; use `eva field list` and `eva schema CmfTask` to inspect fields."
         )
-    if text.find("method not found") >= 0 or text.find("-32601") >= 0 or text.find("unknown method") >= 0:
+    if "method not found" in text or "-32601" in text or "unknown method" in text:
         return (
             "Check the supported class spelling with `eva schema --classes`;"
             " API availability depends on the server version and your rights."

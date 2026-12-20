@@ -4,21 +4,24 @@ Fail closed on caps, duplicate IDs or a changing selection, before a caller
 can mistake a truncated page for the complete set.
 """
 from eva.client import Client, Reply
-from eva.json import JsonDoc, J_ARR
+from eva.json import JsonDoc
 from eva.common import split_csv
 
 
-def collect_rows(
+def collect_rows[
+    maximum: Int
+](
     client: Client,
     cls: String,
     filter: String,
     fields: String,
-    maximum: Int = 10000,
     order: String = "id",
-) raises -> Reply:
+) raises -> Reply where (
+    maximum > 0
+) else "selection cap must be positive":
     var count = client.call(cls + ".count", '{"filter":' + filter + "}")
     var expected = Int(count.doc.text(count.result))
-    if expected < 0 or expected > maximum:
+    guard 0 <= expected <= maximum else:
         raise Error(
             "selection has " + String(expected) + " rows; safety cap is " + String(maximum) + "; narrow the filter"
         )
@@ -41,24 +44,24 @@ def collect_rows(
         d.push(slice, hi)
         d.set(kw, "slice", slice)
         var page = client.call(cls + ".list", d.dump(kw))
-        if page.doc.kind(page.result) != J_ARR or page.doc.len(page.result) == 0:
+        guard page.doc.kind(page.result) == .array and page.doc.len(page.result) > 0 else:
             raise Error(
                 "selection changed or the server returned an incomplete page; no complete selection is available"
             )
         for i in range(page.doc.len(page.result)):
             var row = page.doc.at(page.result, i)
             var id = page.doc.text_at(row, "id")
-            if id == "":
+            guard id != "" else:
                 raise Error("selection contains an unreadable id")
-            if id in ids:
+            guard id not in ids else:
                 raise Error("selection repeated " + id + "; no complete selection is available")
             ids[id] = True
             var node = d.parse(page.doc.dump(row))
             d.push(result, node)
         offset += page.doc.len(page.result)
-        if offset > expected:
+        guard offset <= expected else:
             raise Error("selection grew while reading; retry with a stable filter")
     var final_count = client.call(cls + ".count", '{"filter":' + filter + "}")
-    if Int(final_count.doc.text(final_count.result)) != expected:
+    guard Int(final_count.doc.text(final_count.result)) == expected else:
         raise Error("selection changed while reading; retry with a stable filter")
     return Reply(d^, result)

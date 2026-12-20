@@ -49,8 +49,9 @@ def clean_version(raw: String) -> String:
 
 def version_from_location(location: String) -> String:
     """The version in a `.../releases/tag/vX.Y.Z` redirect target, or ""."""
-    var slash = location.rfind("/")
-    var tag = String(location[byte = slash + 1 :])
+    var tag = location
+    if case .some(var slash) = location.rfind("/"):
+        tag = String(location[byte = slash + 1 :])
     if not tag.startswith("v"):
         return ""
     return clean_version(tag)
@@ -82,7 +83,8 @@ def latest_release(url: String, timeout: Float64) raises -> String:
 
 
 def dirname(path: String) -> String:
-    var slash = path.rfind("/")
+    guard case .some(var slash) = path.rfind("/") else:
+        return "/"
     return String(path[byte=0:slash]) if slash > 0 else String("/")
 
 
@@ -103,16 +105,16 @@ def run_shell(cmd: String) -> Int:
 
 def upgrade() -> Int:
     var exe = _self_exe()
-    if exe.find("/envs/evateam-cli/") >= 0:
+    if "/envs/evateam-cli/" in exe:
         return run_shell('PATH="$PATH:$HOME/.pixi/bin" pixi global update evateam-cli')
     var root = dirname(dirname(exe))
     if exists(root + "/lib/evateam-cli"):
         # The PyPI wheel: <prefix>/bin/eva with its libraries in <prefix>/lib/evateam-cli.
-        if exe.find("/uv/tools/") >= 0:
+        if "/uv/tools/" in exe:
             return run_shell("uv tool upgrade evateam-cli")
-        if exe.find("/pipx/") >= 0:
+        if "/pipx/" in exe:
             return run_shell("pipx upgrade evateam-cli")
-        if exe.find("/uv/archive") >= 0:
+        if "/uv/archive" in exe:
             print("eva runs through uvx; `uvx --refresh --from evateam-cli eva` fetches the latest")
             return 0
         print("eva was installed with pip: pip install -U evateam-cli")

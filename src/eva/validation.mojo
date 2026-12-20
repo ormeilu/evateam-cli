@@ -1,7 +1,7 @@
 """Verify the requested subset of server-normalized field values."""
 from std.sys import stderr
 
-from eva.json import JsonDoc, J_OBJ, J_ARR, J_NUM, J_STR, clean
+from eva.json import JsonDoc, clean
 
 
 def date_key(s: String) -> String:
@@ -97,8 +97,8 @@ def field_confirmed(expected: JsonDoc, e: Int, actual: JsonDoc, a: Int) raises -
         return False
     var ek = expected.kind(e)
     var ak = actual.kind(a)
-    if ek == J_OBJ:
-        if ak != J_OBJ:
+    if ek == .object:
+        if ak != .object:
             return False
         for i in range(expected.len(e)):
             if not field_confirmed(
@@ -109,8 +109,8 @@ def field_confirmed(expected: JsonDoc, e: Int, actual: JsonDoc, a: Int) raises -
             ):
                 return False
         return True
-    if ek == J_ARR:
-        if ak != J_ARR or expected.len(e) != actual.len(a):
+    if ek == .array:
+        if ak != .array or expected.len(e) != actual.len(a):
             return False
         var used = List[Int]()
         for i in range(expected.len(e)):
@@ -127,15 +127,17 @@ def field_confirmed(expected: JsonDoc, e: Int, actual: JsonDoc, a: Int) raises -
                 return False
             used.append(hit)
         return True
-    if ek == J_STR and ak == J_OBJ:
+    if ek == .string and ak == .object:
         var value = expected.text(e)
         return value == actual.text_at(a, "id") or value == actual.text_at(a, "code")
-    if ek == J_NUM and (ak == J_NUM or ak == J_STR):
+    if ek == .number and (ak == .number or ak == .string):
         # Decimal fields can come back as strings ("3.00").
-        var x = _number(expected.text(e))
-        var y = _number(actual.text(a))
-        return Bool(x) and Bool(y) and x.value() == y.value()
-    if ek == J_STR and ak == J_STR:
+        guard case .some(var x) = _number(expected.text(e)) else:
+            return False
+        guard case .some(var y) = _number(actual.text(a)) else:
+            return False
+        return x == y
+    if ek == .string and ak == .string:
         return _strings_match(expected.text(e), actual.text(a))
     return ek == ak and expected.text(e) == actual.text(a)
 
@@ -154,7 +156,7 @@ def _short(s: String) -> String:
 def _soft(expected: JsonDoc, e: Int) raises -> Bool:
     """Values whose stored form depends on server rules eva cannot see: time
     zones for datetimes, the sanitizer for markup."""
-    if expected.kind(e) != J_STR:
+    if expected.kind(e) != .string:
         return False
     var s = expected.text(e)
     return date_key(s) != "" or s.startswith("<")

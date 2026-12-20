@@ -213,8 +213,8 @@ def task_log(client: Client, args: Args, ui: Out) raises:
             "format",
         ]
     )
-    var code = args.need(2, "task code")
-    var minutes = parse_minutes(args.need(3, "time spent, e.g. 90, 45m or 1h30m"))
+    var code = args.need[2]("task code")
+    var minutes = parse_minutes(args.need[3]("time spent, e.g. 90, 45m or 1h30m"))
     var id = id_of(client, "CmfTask", "code", code)
     var start = start_for(client, args, minutes)
     if preview_write(
@@ -272,9 +272,9 @@ def time_list(client: Client, args: Args, ui: Out) raises:
     var total = 0
     var norm_total = 0
     var at = first.copy()
-    var guard = 0
-    while date_text(at) <= hi and guard < 400:
-        guard += 1
+    var days_seen = 0
+    while date_text(at) <= hi and days_seen < 400:
+        days_seen += 1
         var date = date_text(at)
         var spent = 0
         var lines = List[String]()
@@ -291,11 +291,11 @@ def time_list(client: Client, args: Args, ui: Out) raises:
                 + "–"
                 + _iso_hm(d.text_at(e, "end_date"))
                 + "  "
-                + pad(fmt_minutes(m), 6)
+                + pad[6](fmt_minutes(m))
                 + " "
-                + ui.accent(pad(d.text_at(e, "parent.code"), 11))
+                + ui.accent(pad[11](d.text_at(e, "parent.code")))
                 + " "
-                + clip(clean(d.text_at(e, "text")), 60)
+                + clip[60](clean(d.text_at(e, "text")))
                 + ui.dim("  " + d.text_at(e, "code"))
             )
         var kind = String("")
@@ -332,7 +332,7 @@ def time_list(client: Client, args: Args, ui: Out) raises:
 
 def time_delete(client: Client, args: Args, ui: Out) raises:
     args.check_known(["verbose", "v"])
-    var ref_ = args.need(2, "work log entry, e.g. TTH-1234 (eva time list shows them)")
+    var ref_ = args.need[2]("work log entry, e.g. TTH-1234 (eva time list shows them)")
     var id = ref_
     if not ref_.startswith("CmfTimeTrackerHistory:"):
         if not ref_.upper().startswith("TTH-"):

@@ -41,7 +41,7 @@ def doc_write(client: Client, args: Args, ui: Out) raises:
             "v",
         ]
     )
-    var create = args.pos(1) == "create"
+    var create = args.pos[1]() == "create"
     var code: String
     var id = String()
     var title = args.get("title", "t")
@@ -55,7 +55,7 @@ def doc_write(client: Client, args: Args, ui: Out) raises:
     else:
         if args.has("parent"):
             raise Error("--parent is only supported by doc create")
-        code = args.need(2, "document code")
+        code = args.need[2]("document code")
         var before = get_by_code(client, "CmfDocument", code, split_csv("id,code"))
         id = before.doc.text_at(before.result, "id")
     if title != "":
@@ -100,7 +100,7 @@ def do_publish(client: Client, code: String, id: String) raises:
 
 def doc_publish(client: Client, args: Args, ui: Out) raises:
     args.check_known(["verbose", "v"])
-    var code = args.need(2, "document code")
+    var code = args.need[2]("document code")
     var r = get_by_code(client, "CmfDocument", code, split_csv("id,code"))
     do_publish(client, code, r.doc.text_at(r.result, "id"))
 
@@ -122,7 +122,7 @@ def doc_list(client: Client, args: Args, ui: Out) raises:
 
 def doc_get(client: Client, args: Args, ui: Out) raises:
     args.check_known(["json", "format", "full", "verbose", "v"])
-    var code = args.need(2, "document code, e.g. DOC-000123")
+    var code = args.need[2]("document code, e.g. DOC-000123")
     var r = get_by_code(
         client,
         "CmfDocument",
