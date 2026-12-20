@@ -64,8 +64,7 @@ comptime READ_ACTIONS = "get,list,count,get_meta,get_current_user"
 def is_read_method(method: String) -> Bool:
     """Whether a JSON-RPC method only reads (Class.get, .list, .count and the
     like). Anything else counts as a write, whatever `eva call` is given."""
-    var dot = method.rfind(".")
-    if dot < 0:
+    guard case .some(var dot) = method.rfind(".") else:
         return False
     var action = String(method[byte = dot + 1 :])
     for a in READ_ACTIONS.split(","):
@@ -77,7 +76,7 @@ def is_read_method(method: String) -> Bool:
 def reply_lost(err: String) -> Bool:
     """Whether a transport error came after the whole request had gone out,
     so the server may have acted on it."""
-    return err.find(NO_RESPONSE) >= 0 or err.startswith(READ_TIMEOUT_PREFIX)
+    return NO_RESPONSE in err or err.startswith(READ_TIMEOUT_PREFIX)
 
 
 def timed_out(seconds: Float64) -> Bool:
@@ -184,8 +183,7 @@ def _file_pair(mut cfg: Config, path: String, label: String) raises -> Bool:
         if line.startswith("export "):
             var rest = String(line[byte=7:])
             line = rest^
-        var eq = line.find("=")
-        if eq < 0:
+        guard case .some(var eq) = line.find("=") else:
             continue
         var key = String(line[byte=0:eq].strip())
         var val = strip_quotes(String(line[byte = eq + 1 :]))
@@ -249,7 +247,7 @@ def _keychain_pair(mut cfg: Config, profile: String, required: Bool) raises -> B
         if required:
             raise Error("profile '" + profile + "': " + String(e))
         return False
-    if not secret:
+    guard case .some(var data) = secret else:
         if required:
             raise Error(
                 "no profile '"
@@ -262,7 +260,7 @@ def _keychain_pair(mut cfg: Config, profile: String, required: Bool) raises -> B
             )
         return False
     var d = JsonDoc()
-    var root = d.parse(secret.value())
+    var root = d.parse(data)
     var ok = _take_pair(
         cfg,
         d.text_at(root, "url"),
@@ -277,23 +275,22 @@ def _keychain_pair(mut cfg: Config, profile: String, required: Bool) raises -> B
 
 def url_host(url: String) -> String:
     """The host of scheme://[user@]host[:port]/..., lower-cased; "" if none."""
-    var start = url.find("://")
-    var rest = String(url[byte = start + 3 :]) if start >= 0 else url
+    var rest = url
+    if case .some(var start) = url.find("://"):
+        rest = String(url[byte = start + 3 :])
     var end = rest.byte_length()
     for sep in ["/", "?", "#"]:
-        var k = rest.find(sep)
-        if k >= 0 and k < end:
-            end = k
+        if case .some(var k) = rest.find(sep):
+            end = min(end, k)
     var authority = String(rest[byte=0:end])
-    var at = authority.rfind("@")
-    if at >= 0:
+    if case .some(var at) = authority.rfind("@"):
         var after = String(authority[byte = at + 1 :])
         authority = after^
     if authority.startswith("["):
-        var close = authority.find("]")
-        return String(authority[byte = 0 : close + 1]).lower() if close > 0 else authority.lower()
-    var colon = authority.find(":")
-    if colon >= 0:
+        guard case .some(var close) = authority.find("]") else:
+            return authority.lower()
+        return String(authority[byte = 0 : close + 1]).lower()
+    if case .some(var colon) = authority.find(":"):
         var host_only = String(authority[byte=0:colon])
         authority = host_only^
     return authority.lower()
@@ -312,7 +309,7 @@ def normalize_url(raw: String, insecure: Bool) raises -> String:
     if url == "":
         return url
     if not url.startswith("http://") and not url.startswith("https://"):
-        url = "https://" + url
+        url = String(t"https://{url}")
     if url.startswith("http://") and not insecure:
         var host = url_host(url)
         var local = host == "localhost" or host == "127.0.0.1" or host == "[::1]"
@@ -382,7 +379,7 @@ struct Reply(Movable):
 
 def check_files_path(path: String, what: String) raises:
     """Only a server-relative /files/ address, so the token stays on this server."""
-    if not path.startswith("/files/") or path.find("..") >= 0 or path.find("//") >= 0:
+    if not path.startswith("/files/") or ".." in path or "//" in path:
         raise Error("refusing to " + what + " " + clean(path) + ": not a /files/ address on this server")
 
 

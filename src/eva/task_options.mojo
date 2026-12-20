@@ -2,7 +2,7 @@
 from std.math import isfinite
 from eva.args import Args
 from eva.client import Client
-from eva.json import JsonDoc, J_NUM
+from eva.json import JsonDoc
 from eva.fields import resolve_set
 from eva.dates import parse_day, parse_hm
 
@@ -91,7 +91,7 @@ def task_options(client: Client, args: Args, mut d: JsonDoc, kw: Int) raises:
     value = args.get("story-points")
     if value != "":
         var n = d.parse(value)
-        if d.kind(n) != J_NUM or not isfinite(Float64(value)) or Float64(value) < 0:
+        if d.kind(n) != .number or not isfinite(Float64(value)) or Float64(value) < 0:
             raise Error("--story-points requires a non-negative finite number")
         d.set(kw, "agile_story_points", n)
     var options: List[String] = ["plan-start", "plan-end", "alarm"]

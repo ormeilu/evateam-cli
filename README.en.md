@@ -102,8 +102,8 @@ commands stays as it was. A failed check prints nothing. `EVA_NO_UPDATE_CHECK=1`
 turns the check off, it never runs when `CI` is set, and `EVA_UPDATE_CHECK_HOURS=6`
 checks every six hours instead.
 
-The archive and the wheel are about 3.5 MB each: the binary, Mojo's three
-runtime libraries and OpenSSL. The wheel installs the binary straight into
+The archive and the wheel include the binary, the Mojo runtime libraries and
+OpenSSL. The wheel installs the binary straight into
 the environment's `bin/`, with no Python wrapper. The conda package takes the
 libraries from Modular's `mojo-compiler` package instead, and the pixi
 environment grows to around 300 MB, since that package brings the whole
@@ -355,12 +355,11 @@ such as `CmfTask.list` and keyword arguments. The pieces:
   lookup.
 - `src/requests/`: a Mojo HTTP client from
   [mojo-requests-poc](https://github.com/ormeilu/mojo-requests-poc) (Apache-2.0,
-  licence alongside), ported to Mojo 1.2. Sockets and DNS go through libc, TLS
+  licence alongside), ported to Mojo 1.3. Sockets and DNS go through libc, TLS
   through OpenSSL loaded with `dlopen`, first from `lib/` next to the binary,
   then from the system. eva uses no Python interop.
-- `src/eva/render.mojo`: terminal and pipe output, HTML to text, colour via
-  [mist](https://github.com/thatstoasty/mist) from the
-  [modular-community](https://prefix.dev/channels/modular-community) channel.
+- `src/eva/render.mojo` converts HTML to text. It uses ANSI codes on colour
+  terminals and writes plain text to pipes.
 - `src/main.mojo`: command dispatch and help.
 - `src/eva/common.mojo`, `selection.mojo`: shared lookups, paginated output and
   complete bounded selections; commands do not import another command monolith.
@@ -369,13 +368,10 @@ such as `CmfTask.list` and keyword arguments. The pieces:
 - `dates.mojo`, `projection.mojo`, `validation.mojo`, `writes.mojo`: shared date,
   projection, readback and preview logic. `commands.mojo` only owns raw calls.
 
-The JSON parser is home-made because the `emberjson` build in modular-community
-was compiled for Mojo 1.1 and does not load under 1.2.
-
 ## Develop
 
 ```bash
-pixi run test       # unit tests: 9 suites, a compiler warning fails the run
+pixi run test       # unit tests: 17 suites, a compiler warning fails the run
 pixi run e2e        # builds eva and runs it against tests/mock_server.py
 pixi run asan       # the same under AddressSanitizer
 pixi run coverage   # line coverage of src/ by the unit and e2e tests

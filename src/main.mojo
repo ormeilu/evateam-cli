@@ -251,8 +251,8 @@ def run(var raw: List[String], update: String) raises:
         if update != "":
             print(update, file=stderr)
         return
-    var group = args.pos(0)
-    if group == "" or (group == "help" and args.pos(1) == ""):
+    var group = args.pos[0]()
+    if group == "" or (group == "help" and args.pos[1]() == ""):
         print(USAGE)
         return
     if group == "help":
@@ -266,7 +266,7 @@ def run(var raw: List[String], update: String) raises:
     var cmd = resolve(args)
     group = cmd.group
     if args.has("help", "h"):
-        print(help_text(USAGE, group, args.pos(1)))
+        print(help_text(USAGE, group, args.pos[1]()))
         return
     # Global: which keychain profile to use, for every command but auth's own.
     var profile = args.take("profile") if group != "auth" else String("")
@@ -279,11 +279,11 @@ def run(var raw: List[String], update: String) raises:
         return
     if group == "completion":
         args.check_known([])
-        print(completion(args.need(1, "shell: fish, bash or zsh")), end="")
+        print(completion(args.need[1]("shell: fish, bash or zsh")), end="")
         return
     if group == "schema" and args.has("classes"):
         args.check_known(["classes", "query", "q", "json", "format", "full", "verbose", "v"])
-        if args.pos(1) != "":
+        if args.pos[1]() != "":
             raise Error("schema --classes takes no class argument")
         schema_classes(
             args.get("query", "q"),
@@ -296,7 +296,7 @@ def run(var raw: List[String], update: String) raises:
             exit(code)
         return
     if group == "auth":
-        var sub = args.pos(1)
+        var sub = args.pos[1]()
         if sub == "login":
             auth_login(args, ui)
         elif sub == "status":
@@ -335,7 +335,7 @@ def main():
     var own = False
     try:
         var parsed = Args(raw.copy())
-        var group = parsed.pos(0)
+        var group = parsed.pos[0]()
         checks = group != "upgrade" and group != "self-update"
         own = group == "context" or (parsed.has("version") and len(parsed.positionals) == 0)
     except:

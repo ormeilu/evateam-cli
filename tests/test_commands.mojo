@@ -165,10 +165,10 @@ def test_text_from_file() raises:
 
 def test_comments_kwargs() raises:
     var all = comments_kwargs("CmfTask:1", False, [String("id")])
-    assert_true(all.find('"filter":[["parent_id","==","CmfTask:1"]]') >= 0, all)
-    assert_true(all.find('"order_by":["cmf_created_at"]') >= 0, all)
+    assert_true('"filter":[["parent_id","==","CmfTask:1"]]' in all, all)
+    assert_true('"order_by":["cmf_created_at"]' in all, all)
     var people = comments_kwargs("CmfTask:1", True, [String("id")])
-    assert_true(people.find('["log_level","==",0]') >= 0, people)
+    assert_true('["log_level","==",0]' in people, people)
     # The count call sends the filter alone.
     assert_equal(
         comments_kwargs("CmfTask:1", False, List[String]()),
@@ -298,7 +298,7 @@ def test_check_dates() raises:
     try:
         check_dates("2026-12-20", "2026-12-01T00:00:00+03:00")
     except e:
-        raised = String(e).find("is after") >= 0
+        raised = "is after" in String(e)
     assert_true(raised)
 
 

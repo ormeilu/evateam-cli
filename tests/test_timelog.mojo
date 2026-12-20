@@ -78,7 +78,7 @@ def test_log_kwargs() raises:
         log_kwargs(90, "2026-11-05 09:00:00", "отчёт", ""),
         '{"time_spent":90,"remaining_estimate":null,"text":"отчёт","date":"2026-11-05 09:00:00"}',
     )
-    assert_true(log_kwargs(30, "2026-11-05 09:00:00", "", "2h").find('"remaining_estimate":120') >= 0)
+    assert_true('"remaining_estimate":120' in log_kwargs(30, "2026-11-05 09:00:00", "", "2h"))
 
 
 def main() raises:

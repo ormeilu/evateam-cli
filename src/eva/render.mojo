@@ -7,7 +7,7 @@ a terminal, an `<untrusted>` tag in a pipe.
 """
 
 from std.ffi import external_call
-import mist
+from std.os import getenv
 
 comptime PIPE_LINES = 20
 
@@ -16,38 +16,54 @@ def stdout_is_tty() -> Bool:
     return external_call["isatty", Int32](Int32(1)) == 1
 
 
+def supports_color(term: String, color_term: String) -> Bool:
+    return (
+        color_term in ("true", "truecolor")
+        or term in ("alacritty", "contour", "rio", "wezterm", "xterm-ghostty", "xterm-kitty", "linux", "xterm")
+        or "color" in term
+        or "ansi" in term
+    )
+
+
 struct Out(Movable):
     var tty: Bool
     var full: Bool
+    var color: Bool
 
     def __init__(out self, full: Bool):
         self.tty = stdout_is_tty()
         self.full = full
+        self.color = getenv("GOOGLE_CLOUD_SHELL") == "true" or supports_color(
+            getenv("TERM").lower(), getenv("COLORTERM").lower()
+        )
+
+    def _style[
+        code: Int
+    ](self, s: String) -> String where (
+        code == 1 or code == 2 or code == 32 or code == 33 or code == 36 or code == 94
+    ) else "unsupported terminal style":
+        guard self.tty and self.color else:
+            return s
+        return String(t"\x1b[{code}m{s}\x1b[0m")
 
     def bold(self, s: String) -> String:
-        if not self.tty:
-            return s
-        return mist.Style().bold().render(s)
+        return self._style[1](s)
 
     def dim(self, s: String) -> String:
-        if not self.tty:
-            return s
-        return mist.Style().faint().render(s)
+        return self._style[2](s)
 
     def accent(self, s: String) -> String:
-        if not self.tty:
-            return s
-        return mist.Style().foreground(12).render(s)
+        return self._style[94](s)
 
     def status(self, s: String) -> String:
-        if not self.tty:
+        guard self.tty and self.color else:
             return s
         var l = s.lower()
-        if l.find("закрыт") >= 0 or l.find("готов") >= 0 or l.find("done") >= 0 or l.find("closed") >= 0:
-            return mist.Style().foreground(2).render(s)
-        if l.find("работ") >= 0 or l.find("progress") >= 0:
-            return mist.Style().foreground(3).render(s)
-        return mist.Style().foreground(6).render(s)
+        if "закрыт" in l or "готов" in l or "done" in l or "closed" in l:
+            return self._style[32](s)
+        if "работ" in l or "progress" in l:
+            return self._style[33](s)
+        return self._style[36](s)
 
     def untrusted(self, src: String, html: String):
         """Print somebody else's text with its boundary marked."""
@@ -74,7 +90,7 @@ def defuse_fence(text: String) -> String:
     case, so it cannot close the fence early and pass what follows as eva's own
     output."""
     var lower = text.lower()
-    if lower.find("untrusted") < 0:
+    if "untrusted" not in lower:
         return text
     var out = String()
     var i = 0
@@ -85,11 +101,10 @@ def defuse_fence(text: String) -> String:
             out += "&lt;"
             i += 1
             continue
-        var j = rest.find("<")
-        if j <= 0:
-            if j < 0:
-                out += String(text[byte=i:n])
-                break
+        guard case .some(var j) = rest.find("<") else:
+            out += String(text[byte=i:n])
+            break
+        if j == 0:
             out += String(text[byte = i : i + 1])
             i += 1
             continue
@@ -124,7 +139,7 @@ def fence_pipe(src: String, html: String, full: Bool) -> String:
     return out
 
 
-def pad(s: String, width: Int) -> String:
+def pad[width: Int](s: String) -> String where width >= 0 else "padding width cannot be negative":
     """Left-align to `width` code points; never cut."""
     var n = len(s.codepoints())
     if n >= width:
@@ -132,7 +147,7 @@ def pad(s: String, width: Int) -> String:
     return s + " " * (width - n)
 
 
-def clip(s: String, width: Int) -> String:
+def clip[width: Int](s: String) -> String where width > 0 else "clipping needs room for at least an ellipsis":
     """One line, at most `width` code points, with an ellipsis if cut."""
     var flat = String(s.replace("\n", " ").strip())
     var n = 0
@@ -242,7 +257,7 @@ def _is_word_byte(b: UInt8) -> Bool:
 
 def _safe_href(url: String) -> Bool:
     var l = url.lower()
-    return (l.startswith("https://") or l.startswith("http://") or l.startswith("mailto:")) and url.find(" ") < 0
+    return (l.startswith("https://") or l.startswith("http://") or l.startswith("mailto:")) and " " not in url
 
 
 def md_inline(s: String) -> String:
@@ -258,29 +273,28 @@ def md_inline(s: String) -> String:
         var end = -1
         var html = String()
         if c == 0x60:  # `
-            var j = s.find("`", i + 1)
-            if j > i + 1:
-                html = "<code>" + escape_html(String(s[byte = i + 1 : j])) + "</code>"
-                end = j + 1
+            if case .some(var j) = s.find("`", i + 1):
+                if j > i + 1:
+                    html = "<code>" + escape_html(String(s[byte = i + 1 : j])) + "</code>"
+                    end = j + 1
         elif (c == 0x2A or c == 0x5F) and i + 1 < n and Int(b[i + 1]) == c:  # ** or __
             var mark = "**" if c == 0x2A else "__"
-            var j = s.find(mark, i + 2)
-            if j > i + 2:
-                html = "<strong>" + md_inline(String(s[byte = i + 2 : j])) + "</strong>"
-                end = j + 2
+            if case .some(var j) = s.find(mark, i + 2):
+                if j > i + 2:
+                    html = "<strong>" + md_inline(String(s[byte = i + 2 : j])) + "</strong>"
+                    end = j + 2
         elif c == 0x2A or (c == 0x5F and (i == 0 or not _is_word_byte(b[i - 1]))):  # * or _
-            var j = s.find("*" if c == 0x2A else "_", i + 1)
-            if j > i + 1 and Int(b[i + 1]) != 0x20 and (c == 0x2A or j + 1 >= n or not _is_word_byte(b[j + 1])):
-                html = "<em>" + md_inline(String(s[byte = i + 1 : j])) + "</em>"
-                end = j + 1
+            if case .some(var j) = s.find("*" if c == 0x2A else "_", i + 1):
+                if j > i + 1 and Int(b[i + 1]) != 0x20 and (c == 0x2A or j + 1 >= n or not _is_word_byte(b[j + 1])):
+                    html = "<em>" + md_inline(String(s[byte = i + 1 : j])) + "</em>"
+                    end = j + 1
         elif c == 0x5B:  # [text](url)
-            var j = s.find("](", i + 1)
-            var k = s.find(")", j + 2) if j > i else -1
-            if j > i and k > j:
-                var url = String(s[byte = j + 2 : k])
-                if _safe_href(url):
-                    html = '<a href="' + escape_html(url) + '">' + md_inline(String(s[byte = i + 1 : j])) + "</a>"
-                    end = k + 1
+            if case .some(var j) = s.find("](", i + 1):
+                if case .some(var k) = s.find(")", j + 2):
+                    var url = String(s[byte = j + 2 : k])
+                    if _safe_href(url):
+                        html = '<a href="' + escape_html(url) + '">' + md_inline(String(s[byte = i + 1 : j])) + "</a>"
+                        end = k + 1
         if end < 0:
             i += 1
             continue

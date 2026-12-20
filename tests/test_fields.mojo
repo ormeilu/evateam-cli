@@ -11,9 +11,9 @@ def test_cache_identity_is_stable_opaque_component() raises:
     var key = server_key("https://eva.example.invalid:8443/../x")
     assert_equal(key, server_key("https://eva.example.invalid:8443/../x"))
     assert_false(key == server_key("https://other.example.invalid"))
-    assert_false(key.find("/") >= 0)
-    assert_false(key.find(":") >= 0)
-    assert_false(key.find("eva") >= 0)
+    assert_false("/" in key)
+    assert_false(":" in key)
+    assert_false("eva" in key)
 
 
 def test_from_meta_keeps_custom_fields() raises:

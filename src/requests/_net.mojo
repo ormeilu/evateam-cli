@@ -34,7 +34,9 @@ comptime EAGAIN_MACOS: c_int = 35
 comptime EAGAIN_LINUX: c_int = 11
 
 
-def _sa_family(family: Int, size: Int) -> UInt16:
+def _sa_family[
+    size: Int
+](family: Int) -> UInt16 where size == 16 or size == 28 else "expected sockaddr_in or sockaddr_in6 length":
     """The first two bytes of a sockaddr: a 16-bit family on Linux, but
     ``u8 sin_len, u8 sin_family`` on macOS/BSD, which little-endian packs as
     ``size | family << 8``."""
@@ -105,7 +107,7 @@ def _do_connect(fd: c_int, addr: ResolvedAddress, port: Int) -> c_int:
     """
     if addr.is_ipv4():
         var sa = unsafe_alloc[SockAddrIn](1)
-        sa[].sin_family = _sa_family(Int(AF_INET), 16)
+        sa[].sin_family = _sa_family[16](Int(AF_INET))
         sa[].sin_port = htons(UInt16(port))
         sa[].sin_addr = addr.ipv4
         sa[].sin_zero = SIMD[DType.uint8, 8]()
@@ -113,7 +115,7 @@ def _do_connect(fd: c_int, addr: ResolvedAddress, port: Int) -> c_int:
         sa.unsafe_free()
         return rc
     var sa = unsafe_alloc[SockAddrIn6](1)
-    sa[].sin6_family = _sa_family(Int(addr.pf), 28)
+    sa[].sin6_family = _sa_family[28](Int(addr.pf))
     sa[].sin6_port = htons(UInt16(port))
     sa[].sin6_flowinfo = UInt32(0)
     var halves = in6_halves(addr.ipv6)
@@ -319,24 +321,27 @@ struct TCPSocket:
         Returns the full body+headers as raw bytes. Callers separate headers from body in ``_http``.
         """
         var all: List[UInt8] = []
-        var buf = alloc[UInt8](CHUNK_SIZE)
+        var buf = Array[UInt8, CHUNK_SIZE](fill=0)
         while True:
-            var n = external_call["recv", c_int](self.fd, buf, c_int(CHUNK_SIZE), RECV_FLAGS)
+            var n = self._recv_raw(buf)
             if n <= c_int(0):
                 break
             var count = Int(n)
             for i in range(count):
                 all.append(buf[i])
-        buf.free()
         return all^
 
     def close(mut self):
         if not self.closed:
             self._raw_close()
 
-    def _recv_raw(mut self, buf: Pointer[UInt8, MutUntrackedOrigin], max_bytes: Int) raises -> c_int:
+    def _recv_raw[
+        n: Int
+    ](mut self, mut buf: Array[UInt8, n]) raises -> c_int where (
+        n > 0 and n <= CHUNK_SIZE
+    ) else "expected a nonempty buffer of at most one read chunk":
         """Single recv() call. Returns byte count, or <=0 on close/error."""
-        return external_call["recv", c_int](self.fd, buf, c_int(max_bytes), RECV_FLAGS)
+        return external_call["recv", c_int](self.fd, buf.unsafe_ptr(), c_int(n), RECV_FLAGS)
 
     def _disown(mut self):
         """Mark this socket as not owning its fd (so __del__/close won't close it). Used for streaming."""

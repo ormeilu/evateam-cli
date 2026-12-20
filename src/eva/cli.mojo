@@ -227,7 +227,7 @@ def commands() -> List[Command]:
 
 
 def in_run(client: Client, args: Args, ui: Out) raises:
-    raise Error("internal: eva " + args.pos(0) + " is dispatched by main.run")
+    raise Error("internal: eva " + args.pos[0]() + " is dispatched by main.run")
 
 
 def _task_get(client: Client, args: Args, ui: Out) raises:
@@ -346,9 +346,9 @@ def find_group(name: String) raises -> String:
 def resolve(mut args: Args) raises -> Command:
     """Find the command for positions 0 and 1, rewriting aliases there to
     canonical names, so handlers see `doc`, never `docs`."""
-    var group = find_group(args.pos(0))
+    var group = find_group(args.pos[0]())
     args.positionals[0] = group
-    var sub = args.pos(1)
+    var sub = args.pos[1]()
     for c in commands():
         if c.group != group:
             continue

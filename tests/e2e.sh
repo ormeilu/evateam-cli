@@ -286,7 +286,7 @@ rm -rf "$v6"
 if command -v openssl >/dev/null 2>&1; then
   tls=$(mktemp -d)
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
-    -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+    -addext "subjectAltName=DNS:localhost" \
     -keyout "$tls/key.pem" -out "$tls/cert.pem" >/dev/null 2>&1
   MOCK_LOG=$log MOCK_CERT=$tls/cert.pem MOCK_KEY=$tls/key.pem python tests/mock_server.py >"$tls/port" &
   tls_server=$!
@@ -294,7 +294,7 @@ if command -v openssl >/dev/null 2>&1; then
   tls_url="https://localhost:$(cat "$tls/port")"
   check "https with its CA"      "DEV-1  Вложения теряются"     -- env EVA_URL="$tls_url" EVA_CA_BUNDLE="$tls/cert.pem" $eva task get DEV-1
   check "https verifies certs"   "cannot reach"                 -- env EVA_URL="$tls_url" EVA_CA_BUNDLE= $eva task get DEV-1
-  check "https wrong name"       "cannot reach"                 -- env EVA_URL="https://127.0.0.2:$(cat "$tls/port")" EVA_CA_BUNDLE="$tls/cert.pem" $eva task get DEV-1
+  check "https wrong name"       "TLS handshake failed"                 -- env EVA_URL="https://127.0.0.1:$(cat "$tls/port")" EVA_CA_BUNDLE="$tls/cert.pem" $eva task get DEV-1
   check "insecure skips verify"  "DEV-1  Вложения теряются"     -- env EVA_URL="$tls_url" EVA_INSECURE=1 $eva task get DEV-1
   kill $tls_server 2>/dev/null; wait $tls_server 2>/dev/null || true
   rm -rf "$tls"

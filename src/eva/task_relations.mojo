@@ -55,8 +55,8 @@ def relation_types(client: Client, args: Args, ui: Out) raises:
 
 def task_link(client: Client, args: Args, ui: Out) raises:
     args.check_known(["type", "verbose", "v"])
-    var src = args.need(2, "source task")
-    var dst = args.need(3, "target task")
+    var src = args.need[2]("source task")
+    var dst = args.need[3]("target task")
     if src == dst:
         raise Error("a task cannot be linked to itself")
     _ = id_of(client, "CmfTask", "code", src)
@@ -75,7 +75,7 @@ def task_link(client: Client, args: Args, ui: Out) raises:
     var r = client.call("CmfRelationOption.list", kw)
     if r.doc.len(r.result) >= 1000:
         raise Error("too many matching links to modify safely")
-    if args.pos(1) == "link":
+    if args.pos[1]() == "link":
         if r.doc.len(r.result) > 0:
             print("already linked " + src + " → " + dst + "  " + kind)
             return
@@ -105,7 +105,7 @@ def task_link(client: Client, args: Args, ui: Out) raises:
 
 def task_checklist(client: Client, args: Args, ui: Out) raises:
     args.check_known(["limit", "n", "page", "json", "format", "verbose", "v", "full"])
-    var code = args.need(2, "task code")
+    var code = args.need[2]("task code")
     var filter = filter_eq("parent_id", id_of(client, "CmfTask", "code", code))
     var lists = page_rows(client, args, "CmfChecklist", filter, "id,code,name", "id")
     var d = JsonDoc()
@@ -164,7 +164,7 @@ def task_checklist(client: Client, args: Args, ui: Out) raises:
 
 def task_check(client: Client, args: Args, ui: Out) raises:
     args.check_known(["undo", "verbose", "v"])
-    var code = args.need(2, "checklist item code")
+    var code = args.need[2]("checklist item code")
     var r = get_by_code(client, "CmfChecklistItem", code, split_csv("id,status"))
     var want = "OPEN" if args.has("undo") else "DONE"
     if r.doc.text_at(r.result, "status") != want:

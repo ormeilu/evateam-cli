@@ -17,7 +17,7 @@ from eva.render import Out
 
 def doc_followers(client: Client, args: Args, ui: Out) raises:
     args.check_known(["limit", "n", "page", "json", "format", "verbose", "v"])
-    var code = args.need(2, "document code")
+    var code = args.need[2]("document code")
     var id = id_of(client, "CmfDocument", "code", code)
     var filter = "[" + filter_eq("parent_id", id) + ',["cmf_deleted","!=",true]]'
     if not args.has("json") and args.get("format") != "json":
@@ -35,12 +35,11 @@ def doc_followers(client: Client, args: Args, ui: Out) raises:
 
 
 def _mine(client: Client, doc_id: String, me: String) raises -> Reply:
-    return collect_rows(
+    return collect_rows[100](
         client,
         "CmfFollower",
         "[" + filter_eq("parent_id", doc_id) + "," + filter_eq("person_id", me) + ',["cmf_deleted","!=",true]]',
         "code,follow_children",
-        100,
     )
 
 
@@ -48,7 +47,7 @@ def doc_watch(client: Client, args: Args, ui: Out) raises:
     """Follow a document as yourself; --children also follows the pages under
     it, --off stops following. Repeating a command is a no-op."""
     args.check_known(["off", "children", "dry-run", "verbose", "v"])
-    var code = args.need(2, "document code")
+    var code = args.need[2]("document code")
     var doc_id = id_of(client, "CmfDocument", "code", code)
     var me = person_id(client, "me")
     var dry = args.has("dry-run")

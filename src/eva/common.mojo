@@ -1,7 +1,7 @@
 """Shared lookups, input and paginated output; no command dependencies."""
 from eva.args import Args
 from eva.client import Client, Reply
-from eva.json import JsonDoc, J_OBJ
+from eva.json import JsonDoc
 from eva.render import Out, pad, clip, text_to_html, markdown_to_html
 from eva.term import read_all
 
@@ -37,7 +37,7 @@ def code_kwargs(code: String, fields: List[String]) raises -> String:
 
 def get_by_code(client: Client, cls: String, code: String, fields: List[String]) raises -> Reply:
     var r = client.call(cls + ".get", code_kwargs(code, fields))
-    if r.doc.is_null(r.result) or r.doc.kind(r.result) != J_OBJ:
+    if r.doc.is_null(r.result) or r.doc.kind(r.result) != .object:
         raise Error(code + ": not found")
     return r^
 
@@ -165,9 +165,9 @@ def simple_list(
     var n = r.doc.len(r.result)
     for i in range(n):
         var row = r.doc.at(r.result, i)
-        var line = ui.accent(pad(r.doc.text_at(row, key), 14))
+        var line = ui.accent(pad[14](r.doc.text_at(row, key)))
         for c in cols:
-            line += "  " + clip(r.doc.text_at(row, c), 60)
+            line += "  " + clip[60](r.doc.text_at(row, c))
         print(line)
     var total = -1
     try:

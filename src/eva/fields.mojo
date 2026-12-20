@@ -11,7 +11,7 @@ day per server.
 from eva.args import Args
 from eva.client import Client, Reply
 from eva.diagnostics import schema_metadata
-from eva.json import JsonDoc, J_ARR, J_OBJ, clean
+from eva.json import JsonDoc, clean
 from eva.render import Out, pad
 
 
@@ -59,7 +59,7 @@ def _one_line(s: String) -> String:
 def from_meta(doc: JsonDoc, meta: Int) raises -> List[CustomField]:
     var out = List[CustomField]()
     var fields = doc.get(meta, "fields")
-    if fields < 0 or doc.kind(fields) != J_OBJ:
+    if fields < 0 or doc.kind(fields) != .object:
         return out^
     for i in range(doc.len(fields)):
         var name = doc.key_at(fields, i)
@@ -129,12 +129,12 @@ def resolve_set(client: Client, mut d: JsonDoc, obj: Int) raises:
     for i in range(d.len(obj)):
         var key = d.key_at(obj, i)
         var v = d.at(obj, i)
-        if (not key.startswith("cf_") and key != "tags" and key != "components") or d.kind(v) != J_ARR:
+        if (not key.startswith("cf_") and key != "tags" and key != "components") or d.kind(v) != .array:
             continue
         var names = False
         for j in range(d.len(v)):
             var s = d.text(d.at(v, j))
-            if s.find(":") < 0:
+            if ":" not in s:
                 names = True
         if not names:
             continue
@@ -156,7 +156,7 @@ def resolve_set(client: Client, mut d: JsonDoc, obj: Int) raises:
         for j in range(d.len(v)):
             var s = d.text(d.at(v, j))
             var id = s
-            if s.find(":") < 0:
+            if ":" not in s:
                 id = ""
                 var known = List[String]()
                 for k in range(options.doc.len(options.result)):
@@ -182,9 +182,9 @@ def field_list(client: Client, args: Args, ui: Out) raises:
         raise Error("cannot read the task fields (CmfTask.get_meta)")
     var shown = 0
     for f in fields:
-        if q != "" and f.name.lower().find(q) < 0 and f.caption.lower().find(q) < 0:
+        if q != "" and q not in f.name.lower() and q not in f.caption.lower():
             continue
-        print(ui.accent(pad(f.name, 24)) + " " + pad(kind_of(f.widget), 13) + " " + f.caption)
+        print(ui.accent(pad[24](f.name)) + " " + pad[13](kind_of(f.widget)) + " " + f.caption)
         shown += 1
     print(ui.dim(String(shown) + " custom fields; values of one: eva field get NAME"))
 
@@ -193,33 +193,33 @@ def field_get(client: Client, args: Args, ui: Out) raises:
     args.check_known(["verbose", "v"])
     var f = find_field(
         client,
-        args.need(2, "field name or caption, e.g. eva field get cf_direction"),
+        args.need[2]("field name or caption, e.g. eva field get cf_direction"),
     )
     print(ui.bold(f.name) + "  " + f.caption + "  " + ui.dim(kind_of(f.widget)))
     if f.widget == "CmfM2M":
         var r = multiselect_values(client, f.model)
         for i in range(r.doc.len(r.result)):
             var o = r.doc.at(r.result, i)
-            print("  " + pad(r.doc.text_at(o, "name"), 30) + " " + ui.dim(r.doc.text_at(o, "id")))
+            print("  " + pad[30](r.doc.text_at(o, "name")) + " " + ui.dim(r.doc.text_at(o, "id")))
         print(ui.dim("set by name: eva task update CODE --set '{\"" + f.name + '": ["name", ...]}\''))
     elif f.widget == "CmfChoice":
         var meta = JsonDoc()
         var root = meta.parse(schema_metadata(client, "CmfTask"))
         var choices = meta.path(root, f.name + ".choices")
         for i in range(meta.len(choices)):
-            print("  " + pad(meta.key_at(choices, i), 30) + " " + meta.text(meta.at(choices, i)))
+            print("  " + pad[30](meta.key_at(choices, i)) + " " + meta.text(meta.at(choices, i)))
         print(ui.dim("set by key: eva task update CODE --set '{\"" + f.name + '": "key"}\''))
 
 
 def value_names(doc: JsonDoc, n: Int) -> String:
     """A multi-select value as its names, `a, b`; anything else as text."""
-    if n < 0 or doc.kind(n) != J_ARR:
+    if n < 0 or doc.kind(n) != .array:
         return doc.text(n)
     var names = List[String]()
     for i in range(doc.len(n)):
         var x = doc.at(n, i)
         try:
-            var name = doc.text_at(x, "name") if doc.kind(x) == J_OBJ else doc.text(x)
+            var name = doc.text_at(x, "name") if doc.kind(x) == .object else doc.text(x)
             if name != "":
                 names.append(name)
         except:

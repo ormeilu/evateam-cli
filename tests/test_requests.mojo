@@ -6,9 +6,12 @@
 #
 # Run with: pixi run mojo tests/test_requests.mojo
 
-from std.testing import assert_equal, assert_true, assert_false, TestSuite
-from requests._url import parse_url, url_encode, build_query_string, _find
+from std.testing import assert_equal, assert_true, assert_false, assert_raises, TestSuite
+from requests._url import parse_url, url_encode, build_query_string
 from requests._dns import resolve
+from requests._numbers import _parse_uint
+from requests._streaming import StreamingConn
+from std.memory import OwnedPointer
 from requests._http import build_request, parse_response
 from requests.exceptions import exception_kind
 from requests.status_codes import codes
@@ -17,7 +20,7 @@ from requests.session import Session
 
 
 def _contains(haystack: String, needle: String) -> Bool:
-    return _find(haystack, needle) >= 0
+    return needle in haystack
 
 
 # --- helpers ---
@@ -211,6 +214,32 @@ def test_build_post_request_sets_content_length() raises:
 
 
 # --- Response parsing ---
+
+
+def test_http_number_bounds() raises:
+    assert_equal(_parse_uint[10](String(Int.max)).value(), Int.max)
+    assert_equal(_parse_uint[16]("aF").value(), 175)
+    assert_true(_parse_uint[10]("aF") == None)
+    assert_true(_parse_uint[10]("18446744073709551617") == None)
+    assert_true(_parse_uint[16]("8000000000000000") == None)
+    assert_true(_parse_uint[10]("") == None)
+    assert_equal(parse_url("http://x:65535/").port, 65535)
+    for port in ["0", "65536", "18446744073709551617"]:
+        assert_equal(_classify_parse_error("http://[::1]:" + port + "/"), "InvalidURL")
+        assert_equal(_classify_parse_error("http://x:" + port + "/"), "InvalidURL")
+
+
+def test_stream_chunks_move_buffered_bytes() raises:
+    var conn = StreamingConn(-1, None, None, _to_bytes("hello"), 5, False)
+    var r = Response(200, "OK", Headers(), List[UInt8](), "http://x/", OwnedPointer(conn^))
+    with assert_raises(contains="chunk size"):
+        _ = r.iter_content(0)
+    var chunks = r.iter_content(2)
+    assert_equal(len(chunks), 3)
+    assert_equal(chunks[0], _to_bytes("he"))
+    assert_equal(chunks[1], _to_bytes("ll"))
+    assert_equal(chunks[2], _to_bytes("o"))
+    assert_false(r.is_streaming())
 
 
 def test_parse_response_content_length() raises:

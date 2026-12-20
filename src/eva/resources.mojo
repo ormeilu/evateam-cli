@@ -60,8 +60,8 @@ def list_kind(group: String) -> String:
 
 
 def list_command(client: Client, args: Args, ui: Out) raises:
-    var group = args.pos(0)
-    var sub = args.pos(1)
+    var group = args.pos[0]()
+    var sub = args.pos[1]()
     var field = "lists" if group == "sprint" else "fix_versions"
     if sub == "list" or sub == "":
         args.check_known(
@@ -109,7 +109,7 @@ def list_command(client: Client, args: Args, ui: Out) raises:
     if sub == "create":
         list_create(client, args, ui, group)
         return
-    var code = args.need(2, group + " code")
+    var code = args.need[2](group + " code")
     var r = get_by_code(
         client,
         "CmfList",
@@ -284,7 +284,7 @@ def list_create(client: Client, args: Args, ui: Out, group: String) raises:
         id = r.doc.text(r.result)
     except e:
         var msg = String(e)
-        if msg.find(MAYBE_APPLIED) >= 0:
+        if MAYBE_APPLIED in msg:
             msg += "; eva " + group + " list -p " + project + " shows whether it was"
         raise Error(msg)
     try:
@@ -387,7 +387,7 @@ def has_id(r: Reply, field: String, id: String) raises -> Bool:
 
 def task_history(client: Client, args: Args, ui: Out) raises:
     args.check_known(["limit", "n", "page", "json", "format", "verbose", "v"])
-    var code = args.need(2, "task code")
+    var code = args.need[2]("task code")
     _ = id_of(client, "CmfTask", "code", code)
     var f = filter_eq("obj_code", code)
     var r = page_rows(
@@ -418,7 +418,7 @@ def task_history(client: Client, args: Args, ui: Out) raises:
 
 def task_time(client: Client, args: Args, ui: Out) raises:
     args.check_known(["all", "limit", "n", "page", "json", "format", "full", "verbose", "v"])
-    var code = args.need(2, "task code")
+    var code = args.need[2]("task code")
     var id = id_of(client, "CmfTask", "code", code)
     var d = JsonDoc()
     var f = d.array()
@@ -485,7 +485,7 @@ def task_time(client: Client, args: Args, ui: Out) raises:
 
 def task_dev(client: Client, args: Args, ui: Out) raises:
     args.check_known(["json", "format", "full", "verbose", "v"])
-    var code = args.need(2, "task code")
+    var code = args.need[2]("task code")
     var r = get_by_code(
         client,
         "CmfTask",
@@ -572,7 +572,7 @@ def search(client: Client, args: Args, ui: Out) raises:
             "v",
         ]
     )
-    var query = args.need(1, "search text")
+    var query = args.need[1]("search text")
     if query.strip() == "":
         raise Error("search text is empty")
     var kind = args.get("type", "t")

@@ -46,10 +46,10 @@ def main() raises:
                 value += "=true"
             opts.append(value)
         var args = Args(opts)
-        if args.pos(0) == "cheatsheet":
+        if args.pos[0]() == "cheatsheet":
             cheatsheet()
             return
-        if args.pos(0) == "schema" and args.has("classes"):
+        if args.pos[0]() == "schema" and args.has("classes"):
             schema_classes()
             return
         var cfg = Config()
@@ -57,7 +57,7 @@ def main() raises:
         cfg.token = getenv("EVA_API_KEY")
         cfg.source = "the environment"
         var client = Client(cfg^, False)
-        if args.pos(0) == "context":
+        if args.pos[0]() == "context":
             context(client, args, Out(False))
         else:
             schema(client, args, Out(False))

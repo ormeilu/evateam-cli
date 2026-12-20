@@ -38,10 +38,10 @@ def test_reply_lost_only_after_the_request_went_out() raises:
 def test_lost_write_says_it_may_be_applied() raises:
     var msg = transport_failure(URL, "CmfList.create", LOST, 0.4, 1)
     assert_true(msg.startswith("CmfList.create was sent to " + URL + ", but the connection closed"), msg)
-    assert_true(msg.find("may have been applied") >= 0, msg)
-    assert_true(msg.find("cannot reach") < 0, msg)
+    assert_true("may have been applied" in msg, msg)
+    assert_true("cannot reach" not in msg, msg)
     msg = transport_failure(URL, "CmfList.create", LOST, 30.2, 1)
-    assert_true(msg.find("no reply within 30 s") >= 0, msg)
+    assert_true("no reply within 30 s" in msg, msg)
 
 
 def test_lost_read_and_failed_connect() raises:
